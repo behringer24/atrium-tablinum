@@ -9,7 +9,7 @@ The first step is small on purpose: a few events, two ways to deliver them (a we
 ## Principles
 
 - **Off by default.** Without `notifications.enabled` in `config.yaml` nothing is sent and nothing is stored. Each connection is switched on by an instance admin, one by one.
-- **A notice points, it does not tell.** A message says that something waits ("3 drafts wait for review in the space Operations."). The footer of a mail tells the person to ask their assistant. A notice carries no title, no text, no review note. Atrium is assistant-first: there is no page to link to, and the rights check happens when the person asks, not when the notice is written.
+- **A mail tells enough to prioritise, a web hook only points.** A message says that something waits ("3 drafts wait for review in the space Operations."). A mail goes to one person who may see what it names and lists below the heading each entry with its title, type, author, the person who caused the event and, for a decision, the review note; the text of an entry is never part of it. The footer tells the person to ask their assistant. A message to a web hook carries none of this, because its readers are a channel. Atrium is assistant-first: there is no page to link to, and the rights check happens when the person asks.
 - **No metadata for people who may not see it.** A chat channel or a mailbox is another system with its own readers. A message to a web hook names a space only when an instance admin set that connection to (`space_names`); a mail goes to people who are curators or authors of the space, so it names it.
 - **Never lose, rarely repeat.** An event is written in the same transaction as the change that caused it. Delivery is at least once, with retries; a receiver can drop repeats by the delivery id.
 - **The connections stay in the configuration.** An address of a chat system is a secret (whoever knows it can post), and so is an SMTP password. Connections live in `config.yaml` as `${ENV_VAR}` references, never in the database, and no tool shows an address or creates or changes a connection. The tool only chooses among them.
@@ -78,16 +78,16 @@ A connection without a choice sends nothing.
 
 ### E-mail
 
-- **Recipients come from roles, not from a list**, as in the table above. The address is the one the person logged in with. A mail is plain text.
+- **Recipients come from roles, not from a list**, as in the table above. The address is the one the person logged in with. A mail has an HTML part (tables and inline styles, light colours of Atrium, no images and no scripts, with everything a person wrote escaped) and a plain-text part. Each kind of notice has a badge and an accent colour (review needed, approved, returned for revision, received, system health), and each mail ends with a suggested question for the assistant and the reason the person is told.
 - **Instant or digest.** An instant notice waits one minute for more of its kind and goes out as one message. A digest goes out once a day at `digest_at` (UTC, default 08:00). Everything due for one person goes into one mail.
-- **No titles.** A mail says "3 drafts wait for review in the space Operations" and asks the person to talk to their assistant. Header values are cleaned of line breaks.
+- **What a mail names.** A heading ("3 drafts wait for review"), the space and for each entry (up to 20, then "and n more") the title, the type (a knowledge type or skill), the author, who submitted, approved, returned or sent it, and the note of a decision. The subject carries the title when the mail is about one entry. Titles and notes are shortened, and header values are cleaned of line breaks. A mail about `health_changed` adds a status card with the last result of every check of the health watcher (a bar for how many are ok, then each check with its state and the first line of its detail or error), which is only sent to instance admins.
 
 ## Outbox and delivery
 
 Two tables are written by the changes and read by the delivery task:
 
-- **`notification_events`**: `kind`, `space_id`, `subject_id`, `subject_kind`, `actor_id`, `recipient_id`, `detail`. No title, no text: a notice names what happened, never what it is.
-- **`notification_deliveries`**: one row per connection, kind, space, recipient and detail. `status` is `pending`, `sending`, `sent` or `failed`; `count` is how many events were merged; `attempts`, `send_after`, `last_error`.
+- **`notification_events`**: `kind`, `space_id`, `subject_id`, `subject_kind`, `actor_id`, `recipient_id`, `detail`. No title, no text: an event names what happened by id; a mail looks up the facts (title, type, author, actor, note) when it is made, so a deleted entry or a renamed person shows as it is then.
+- **`notification_deliveries`**: one row per connection, kind, space, recipient and detail. `status` is `pending`, `sending`, `sent` or `failed`; `count` is how many events were merged; `event_ids` are the first 20 of them, which a mail lists; `attempts`, `send_after`, `last_error`.
 
 The job queue in `jobs` is not used: it has no time of the next attempt and no way to merge rows.
 
@@ -120,6 +120,6 @@ The `Router` is a small interface: it takes an event and returns the deliveries 
 
 - **Nothing beyond one global set of connections and events.** That is enough to make the review workflow live, and it is easy to explain.
 - **No direct messages in a chat system.** That needs an app registration and more rights than a channel web hook. A channel addresses roles ("the curators"), which is what the first step can say.
-- **No titles in a notice.** A mailbox is another system. If a customer asks, a title would be added only for a recipient who may see the entry at the moment of sending (the visibility clause of search).
+- **No titles in a web hook.** A chat channel has other readers than the people of a space. Mails name titles because each goes to one person who is curator, author or owner by role.
 - **No inbound web hooks and no feed of every change.** Those belong with the interface for other systems (see the roadmap).
 - **No push to the assistant.** An MCP client reads when it asks. `whats_new` stays the way to catch up.

@@ -4,8 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"mime"
+	"mime/multipart"
+	"mime/quotedprintable"
 	"net/http"
 	"net/http/httptest"
+	"net/mail"
 	"strings"
 	"sync"
 	"testing"
@@ -155,12 +159,42 @@ func (f *flow) choose(conn string, enabled bool, mode string, events ...string) 
 	}
 }
 
+// decoded returns the readable text of a message: its parts, with the transfer encoding removed.
+func decoded(t *testing.T, raw string) string {
+	t.Helper()
+	msg, err := mail.ReadMessage(strings.NewReader(raw))
+	if err != nil {
+		t.Fatalf("a mail must parse: %v", err)
+	}
+	media, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if err != nil {
+		t.Fatalf("content type: %v", err)
+	}
+	read := func(r io.Reader) string {
+		b, _ := io.ReadAll(quotedprintable.NewReader(r))
+		return string(b)
+	}
+	if !strings.HasPrefix(media, "multipart/") {
+		return read(msg.Body)
+	}
+	var out strings.Builder
+	mr := multipart.NewReader(msg.Body, params["boundary"])
+	for {
+		p, err := mr.NextRawPart()
+		if err != nil {
+			break
+		}
+		out.WriteString("[" + p.Header.Get("Content-Type") + "]\n" + read(p) + "\n")
+	}
+	return out.String()
+}
+
 func (f *flow) mailTo() map[string]string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	out := map[string]string{}
 	for _, m := range f.mails {
-		out[m.to] += m.body
+		out[m.to] += decoded(f.t, m.body)
 	}
 	return out
 }
@@ -202,13 +236,18 @@ func TestReviewWorkflowNotifiesByRole(t *testing.T) {
 	if len(mails) != 2 || mails["cora@x.de"] == "" || mails["boss@x.de"] == "" {
 		t.Fatalf("curators and instance admins are told, nobody else: %v", keys(mails))
 	}
-	if !strings.Contains(mails["cora@x.de"], "3 drafts wait for review in the space Operations") {
-		t.Errorf("the mail: %q", mails["cora@x.de"])
-	}
-	for _, title := range []string{"One", "Two", "Three", "text One"} {
-		if strings.Contains(mails["cora@x.de"], title) {
-			t.Errorf("a mail must name no content, found %q", title)
+	// A mail names what waits: title, type, author and the space, in plain text and in HTML.
+	for _, want := range []string{"3 drafts wait for review", "Space: Operations", "Operations</b>", "[text/html; charset=utf-8]",
+		"One", "Two", "Three", "Documentation", "Author: ", "anna@x.de"} {
+		if !strings.Contains(mails["cora@x.de"], want) {
+			t.Errorf("the mail lacks %q: %s", want, mails["cora@x.de"])
 		}
+	}
+	if strings.Contains(mails["cora@x.de"], "text One") {
+		t.Errorf("a mail names the title, not the text of an entry")
+	}
+	if h, _ := json.Marshal(f.hooks); strings.Contains(string(h), "One") || strings.Contains(string(h), "anna") {
+		t.Errorf("a web hook names no title and no person: %s", h)
 	}
 	if len(f.hooks) != 1 || f.hooks[0]["type"] != "draft_waiting" || f.hooks[0]["count"] != float64(3) {
 		t.Fatalf("one web hook call with the number: %v", f.hooks)
@@ -230,8 +269,10 @@ func TestReviewWorkflowNotifiesByRole(t *testing.T) {
 	if len(mails) != 1 || !strings.Contains(mails["anna@x.de"], "approved") || !strings.Contains(mails["anna@x.de"], "returned to you with a note") {
 		t.Fatalf("the author hears of both decisions: %v", mails)
 	}
-	if strings.Contains(mails["anna@x.de"], "needs a source") {
-		t.Errorf("the note of a return is not part of the notice")
+	for _, want := range []string{"needs a source", "Returned by: ", "Approved by: ", "cora@x.de"} {
+		if !strings.Contains(mails["anna@x.de"], want) {
+			t.Errorf("the mail to the author lacks %q: %s", want, mails["anna@x.de"])
+		}
 	}
 
 	// Nobody is told of their own draft, and a curator's own entry in an approval space is a draft too.
@@ -371,6 +412,8 @@ func TestSettingsAreChecked(t *testing.T) {
 func TestHealthWatcherReportsChangesNotTheFirstState(t *testing.T) {
 	f := newFlow(t)
 	f.choose("auto", true, "", "health_changed")
+	f.choose("mail", true, "", "health_changed")
+	_ = f.actor("boss@x.de")
 	failing := true
 	watch := f.svc.WatchHealth([]notify.Check{{Name: "embedder", Run: func(context.Context) (string, error) {
 		if failing {
@@ -395,6 +438,13 @@ func TestHealthWatcherReportsChangesNotTheFirstState(t *testing.T) {
 	}
 	if strings.Contains(f.hooks[0]["message"].(string), "deadline") {
 		t.Errorf("the error text must not leave the server")
+	}
+	// The mail to the instance admins shows the state of every check as a card.
+	m := f.mailTo()["boss@x.de"]
+	for _, want := range []string{"The health check embedder is ok again", "System status: 1 of 1 checks ok", "embedder", "100&nbsp;%", "#2e7d32"} {
+		if !strings.Contains(m, want) {
+			t.Errorf("the status mail lacks %q: %s", want, m)
+		}
 	}
 }
 
