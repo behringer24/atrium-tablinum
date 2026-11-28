@@ -2,7 +2,7 @@
 // an event in its own transaction (Emit); a periodic task routes the events to the connections an instance
 // admin switched on, collects what is to be sent in an outbox and delivers it with retries.
 //
-// A web hook points to what waits and carries no title, no text and no person. A mail goes to one person who
+// A web hook points to what waits or what changed and carries no title, no text and no person. A mail goes to one person who
 // may see what it names and lists title, type, author, actor and the note of a decision, never the text of an
 // entry. The connections (addresses, secrets) come from config.yaml; nothing here can create or change one.
 package notify
@@ -31,6 +31,12 @@ const (
 	DraftReturned Kind = "draft_returned" // a curator returned a draft: told is its author
 	ItemReceived  Kind = "item_received"  // something was sent to a personal space: told is its owner
 	HealthChanged Kind = "health_changed" // a check of admin_health changed state: told are the instance admins
+	// MemberChanged: a person was added to a team space, their role in it changed, or they were removed.
+	// Told is that person. Detail is "added <role>", "changed <from> <to>" or "removed <role>".
+	MemberChanged Kind = "member_changed"
+	// InstanceAdminChanged: the instance admin right was granted or revoked. Told are the person and the
+	// other instance admins. Detail is "granted" or "revoked".
+	InstanceAdminChanged Kind = "instance_admin_changed"
 )
 
 // KindInfo describes an event for the admin tool.
@@ -46,6 +52,8 @@ var Kinds = []KindInfo{
 	{DraftReturned, "A draft was returned to its author. Told: the author."},
 	{ItemReceived, "Somebody sent an entry or skill to a personal space. Told: its owner."},
 	{HealthChanged, "A check of admin_health changed between ok and failing. Told: the instance admins."},
+	{MemberChanged, "A person was added to a team space, their role in it changed or they were removed. Told: that person."},
+	{InstanceAdminChanged, "The instance admin right was granted or revoked. Told: the person and the other instance admins."},
 }
 
 // ValidKind reports whether k is an event.
@@ -68,7 +76,8 @@ type Event struct {
 	// RecipientID is the person the event is about (the author, the owner of a personal space); nil for
 	// events about a space or the instance.
 	RecipientID *uuid.UUID
-	// Detail is a short fact that is no content: the name of a health check and its state.
+	// Detail is a short fact that is no content: the name of a health check and its state, or what happened
+	// to a role.
 	Detail string
 }
 

@@ -218,9 +218,11 @@ func (s *Server) spaceAddMember(ctx context.Context, c *call, in addMemberIn) (m
 	if err != nil {
 		return messageOut{}, err
 	}
+	before := s.directRole(ctx, sp.ID, pid)
 	if err := s.Spaces.SetMember(ctx, sp.ID, ptype, pid, role, c.Actor.User.ID); err != nil {
 		return messageOut{}, err
 	}
+	s.noticeRole(ctx, c, sp.ID, ptype, pid, before, role)
 	s.record(ctx, c.Actor, "space_add_member", sp, map[string]any{"principal": label, "type": ptype, "role": role.String()})
 	return messageOut{Message: fmt.Sprintf("%s is now %s in the space \"%s\".", label, role, sp.Name)}, nil
 }
@@ -244,9 +246,11 @@ func (s *Server) spaceRemoveMember(ctx context.Context, c *call, in removeMember
 	if err != nil {
 		return messageOut{}, err
 	}
+	before := s.directRole(ctx, sp.ID, pid)
 	if err := s.Spaces.RemoveMember(ctx, sp.ID, ptype, pid); err != nil {
 		return messageOut{}, err
 	}
+	s.noticeRole(ctx, c, sp.ID, ptype, pid, before, authz.None)
 	s.record(ctx, c.Actor, "space_remove_member", sp, map[string]any{"principal": label, "type": ptype})
 	return messageOut{Message: fmt.Sprintf("%s was removed from the space \"%s\".", label, sp.Name)}, nil
 }
@@ -307,7 +311,9 @@ func (s *Server) addInitialMembers(ctx context.Context, c *call, space uuid.UUID
 				pid   uuid.UUID
 			)
 			if ptype, pid, _, err = s.principal(ctx, m.UserEmail, m.Group); err == nil {
-				err = s.Spaces.SetMember(ctx, space, ptype, pid, role, c.Actor.User.ID)
+				if err = s.Spaces.SetMember(ctx, space, ptype, pid, role, c.Actor.User.ID); err == nil {
+					s.noticeRole(ctx, c, space, ptype, pid, authz.None, role)
+				}
 			}
 		}
 		if err != nil {
@@ -564,6 +570,7 @@ func (s *Server) adminOffboardUser(ctx context.Context, c *call, in offboardIn) 
 			return offboardOut{}, err
 		}
 		adminRemoved = true
+		s.noticeInstanceAdmin(ctx, c, u.ID, false)
 		out.Message += " The instance admin right was removed."
 	}
 	if s.RevokeTokens != nil {
@@ -676,6 +683,7 @@ func (s *Server) adminInstanceAdmins(ctx context.Context, c *call, in instanceAd
 			}
 			return instanceAdminsOut{}, err
 		}
+		s.noticeInstanceAdmin(ctx, c, u.ID, true)
 		s.record(ctx, c.Actor, "admin_grant_instance_admin", nil, map[string]any{"user": u.Email})
 		msg = fmt.Sprintf("%s is now an instance admin.", u.Email)
 	case u.ConfigAdmin:
@@ -688,6 +696,7 @@ func (s *Server) adminInstanceAdmins(ctx context.Context, c *call, in instanceAd
 		if err := s.Users.SetInstanceAdmin(ctx, u.ID, false); err != nil {
 			return instanceAdminsOut{}, err
 		}
+		s.noticeInstanceAdmin(ctx, c, u.ID, false)
 		s.record(ctx, c.Actor, "admin_revoke_instance_admin", nil, map[string]any{"user": u.Email})
 		msg = fmt.Sprintf("%s is no longer an instance admin.", u.Email)
 	}

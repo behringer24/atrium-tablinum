@@ -57,6 +57,7 @@ A space admin only sees their own space(s) in the member tools. Spaces they do n
 - You can add a **group** instead of a person: *"Add the group 'support-team' as curator in Support."* A person gets the best of their own role, their groups' roles and the default role. Local groups are managed by instance admins; groups from your identity provider are not imported yet.
 - A change takes effect immediately for new requests (the role cache is cleared on every membership change).
 - Every change is recorded in the audit log with the person, the role and who made it.
+- **The person is told by mail** if your instance admin switched notifications on: a mail marked *Access change* says that they were added, which role they now hold or that they were removed, who did it and what the role allows. Nobody else is told, and you are not told of your own change. An entry of a group is not announced.
 
 ### Removing a member
 
@@ -184,7 +185,7 @@ Ask an instance admin when you need to:
 
 ## FAQ
 
-**I was just made space admin, but the assistant says it cannot manage members.** Your assistant may still hold an older tool list. Open a new chat; if that does not help, disconnect and connect the Atrium connector again in your assistant's settings, or restart the app. The role is checked on every call, so the change takes effect as soon as the assistant uses the full definition.
+**I was just made space admin, but the assistant says it cannot manage members.** Your assistant may still hold an older tool list. Reload the tools of the Atrium connector in your assistant's settings (Claude and ChatGPT both have a function for it; you do not need to reconnect) and open a new chat; if that does not help, restart the app. The role is checked on every call, so the change takes effect as soon as the assistant uses the full definition.
 
 **Can I see what is in someone's personal space?** No. Nobody can, not even instance admins.
 
@@ -199,6 +200,8 @@ Ask an instance admin when you need to:
 **What if I am the only admin and I leave?** Hand the role to someone else first. If you forget, an instance admin can still manage the space.
 
 **Do role changes apply to open chats?** Yes. The assistant's next call uses the new role.
+
+**Is the person told that their role changed?** Yes, by mail, if the instance admin switched notifications on (see the guide for instance admins). The mail says what changed and who did it; it never contains content. Without notifications, tell them yourself.
 
 **Can I lock a user out of Atrium?** Only for your space (remove them). Locking an account entirely is for instance admins.
 

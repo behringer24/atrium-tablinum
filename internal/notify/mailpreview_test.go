@@ -30,14 +30,38 @@ func TestMailPreview(t *testing.T) {
 		{Name: "database", OK: true}, {Name: "embedder", OK: false, Detail: "dial tcp 10.0.0.5:8080: connect: connection refused"},
 		{Name: "embeddings", OK: true, Detail: "all 729 sections embedded with BAAI/bge-m3"}, {Name: "edition", OK: true, Detail: "pro edition, licence valid"},
 		{Name: "notifications", OK: true, Detail: "1 of 1 connections on, 0 notices waiting"}, {Name: "tls_certificate", OK: true}}}
+	rights := func(kind Kind, detail string, space string, items ...item) section {
+		lk := lookOf(kind, space)
+		sec := section{Badge: lk.Badge, Accent: lk.Accent, Space: space, Prompt: lk.Prompt, Reason: lk.Reason}
+		for _, it := range items {
+			it.When = at
+			mi := mailItem{item: it, Age: "just now", Date: "28 Nov 2026, 13:59 UTC", ActorLabel: lk.Actor, ActorName: it.Actor}
+			sec.Items = append(sec.Items, mi)
+		}
+		sec.applyRights(delivery{kind: kind, detail: detail, count: len(items)}, space)
+		return sec
+	}
+	by := "Andreas Behringer (andreas@example.org)"
+	changed := rights(MemberChanged, "changed reader admin", "Operations", item{Actor: by, Self: true})
+	added := rights(MemberChanged, "added author", "Operations", item{Actor: by, Self: true})
+	removed := rights(MemberChanged, "removed curator", "Operations", item{Actor: by, Self: true})
+	grantedSelf := rights(InstanceAdminChanged, "granted", "", item{Actor: by, Person: "Anna Example (anna@example.org)", Self: true})
+	grantedOther := rights(InstanceAdminChanged, "granted", "", item{Actor: by, Person: "Anna Example (anna@example.org)"})
+	revokedOther := rights(InstanceAdminChanged, "revoked", "", item{Actor: by, Person: "Ben Beispiel (ben@example.org)"})
 	cases := map[string]struct {
 		secs []section
 		card *statusCard
 	}{
-		"waiting":  {[]section{waiting}, nil},
-		"returned": {[]section{returned}, nil},
-		"health":   {[]section{health}, card},
-		"combined": {[]section{waiting, returned}, nil},
+		"waiting":       {[]section{waiting}, nil},
+		"returned":      {[]section{returned}, nil},
+		"health":        {[]section{health}, card},
+		"combined":      {[]section{waiting, returned}, nil},
+		"role-changed":  {[]section{changed}, nil},
+		"role-added":    {[]section{added}, nil},
+		"role-removed":  {[]section{removed}, nil},
+		"admin-self":    {[]section{grantedSelf}, nil},
+		"admin-granted": {[]section{grantedOther}, nil},
+		"admin-revoked": {[]section{revokedOther}, nil},
 	}
 	dir := os.Getenv("ATRIUM_MAIL_PREVIEW")
 	for name, c := range cases {

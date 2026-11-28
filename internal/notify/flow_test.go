@@ -457,3 +457,83 @@ func keys(m map[string]string) []string {
 	}
 	return out
 }
+
+func TestRightsChangesAreToldToThePersonAndTheInstanceAdmins(t *testing.T) {
+	f := newFlow(t)
+	sp, err := f.spaces.CreateTeam(f.ctx, spaces.CreateParams{Slug: "ops", Name: "Operations", DefaultRole: authz.Reader})
+	if err != nil {
+		t.Fatal(err)
+	}
+	boss := f.actor("boss@x.de")
+	anna := f.actor("anna@x.de")
+	_ = f.member(sp, f.actor("cora@x.de"), authz.Admin) // an admin of the space is not told of other people's roles
+	second := f.actor("boss2@x.de")
+	if err := f.users.SetInstanceAdmin(f.ctx, second.User.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	f.choose("auto", true, "", "member_changed", "instance_admin_changed")
+	f.choose("mail", true, "", "member_changed", "instance_admin_changed")
+	emit := func(ev notify.Event) {
+		t.Helper()
+		by := boss.User.ID
+		ev.ActorID = &by
+		if err := f.svc.Emit(f.ctx, f.pool, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// A role changes: only the person is told, with the role before and after, and the web hook says nothing about who.
+	emit(notify.Event{Kind: notify.MemberChanged, SpaceID: &sp.ID, RecipientID: &anna.User.ID, Detail: "changed reader admin"})
+	f.run()
+	mails := f.mailTo()
+	if len(mails) != 1 || mails["anna@x.de"] == "" {
+		t.Fatalf("only the person whose role changed is told: %v", keys(mails))
+	}
+	for _, want := range []string{"Access change", "Your role in the space Operations changed from Reader to Admin.", "about access, not about content",
+		"Reader", "Admin", "manage the members", "boss@x.de", "Not expected?", "[text/html; charset=utf-8]"} {
+		if !strings.Contains(mails["anna@x.de"], want) {
+			t.Errorf("the mail about the role lacks %q: %s", want, mails["anna@x.de"])
+		}
+	}
+	f.mu.Lock()
+	raw := f.mails[0].body
+	f.mu.Unlock()
+	if !strings.Contains(raw, "Subject: Atrium: Access change - Your role in the space Operations changed from Reader to Admin.") {
+		t.Errorf("the subject says what changed: %s", raw[:300])
+	}
+	if h, _ := json.Marshal(f.hooks); strings.Contains(string(h), "anna") || strings.Contains(string(h), "boss") || len(f.hooks) != 1 || f.hooks[0]["type"] != "member_changed" {
+		t.Errorf("a web hook says that a membership changed and names nobody: %s", h)
+	}
+
+	// Being removed and being added read differently.
+	f.mails, f.hooks = nil, nil
+	emit(notify.Event{Kind: notify.MemberChanged, SpaceID: &sp.ID, RecipientID: &anna.User.ID, Detail: "removed admin"})
+	emit(notify.Event{Kind: notify.MemberChanged, SpaceID: &sp.ID, RecipientID: &anna.User.ID, Detail: "added author"})
+	f.run()
+	m := f.mailTo()["anna@x.de"]
+	for _, want := range []string{"You were removed from the space Operations.", "No role", "You were added to the space Operations as Author."} {
+		if !strings.Contains(m, want) {
+			t.Errorf("the mail lacks %q: %s", want, m)
+		}
+	}
+
+	// The instance admin right: the person and the other instance admins are told, the one who acted is not.
+	f.mails, f.hooks = nil, nil
+	emit(notify.Event{Kind: notify.InstanceAdminChanged, RecipientID: &anna.User.ID, Detail: "granted"})
+	f.run()
+	mails = f.mailTo()
+	if len(mails) != 2 || mails["anna@x.de"] == "" || mails["boss2@x.de"] == "" {
+		t.Fatalf("the person and the other instance admin are told, not the one who acted: %v", keys(mails))
+	}
+	if !strings.Contains(mails["anna@x.de"], "You were made an instance admin.") || !strings.Contains(mails["anna@x.de"], "Admin rights") {
+		t.Errorf("the person hears it in the second person: %s", mails["anna@x.de"])
+	}
+	for _, want := range []string{"anna@x.de was made an instance admin.", "Not agreed?", "audit log", "admin in every team space"} {
+		if !strings.Contains(mails["boss2@x.de"], want) {
+			t.Errorf("the mail to the other admin lacks %q: %s", want, mails["boss2@x.de"])
+		}
+	}
+	if h, _ := json.Marshal(f.hooks); strings.Contains(string(h), "anna") || len(f.hooks) != 1 || f.hooks[0]["type"] != "instance_admin_changed" {
+		t.Errorf("a web hook names nobody: %s", h)
+	}
+}

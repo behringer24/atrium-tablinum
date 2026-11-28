@@ -47,6 +47,13 @@ func line(d delivery, space string) string {
 			return fmt.Sprintf("The health check %s is ok again.", name)
 		}
 		return fmt.Sprintf("The health check %s is failing. Ask your assistant for the system health.", name)
+	case MemberChanged:
+		if space != "" {
+			return fmt.Sprintf("%d %s in the space %s.", d.count, plural(d.count, "membership changed", "memberships changed"), space)
+		}
+		return fmt.Sprintf("%d %s in a team space.", d.count, plural(d.count, "membership changed", "memberships changed"))
+	case InstanceAdminChanged:
+		return "The instance admin rights changed. Ask your assistant who the instance admins are."
 	case kindTest:
 		return "This is a test notice. Nothing is wrong."
 	}
@@ -76,6 +83,9 @@ type item struct {
 	Note   string    // the note of a decision
 	When   time.Time // when it happened
 	Gone   bool      // the entry no longer exists
+	// Person is the one a change of rights is about; Self is true when that is the person the mail goes to.
+	Person string
+	Self   bool
 }
 
 const (
@@ -118,7 +128,7 @@ func (s *Service) items(ctx context.Context, d delivery) []item {
 	if len(d.events) == 0 || d.kind == HealthChanged || d.kind == kindTest {
 		return nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT subject_id, subject_kind, actor_id, created_at FROM notification_events
+	rows, err := s.pool.Query(ctx, `SELECT subject_id, subject_kind, actor_id, created_at, recipient_id FROM notification_events
 		WHERE id = ANY($1) ORDER BY created_at, id`, d.events)
 	if err != nil {
 		return nil
@@ -128,11 +138,12 @@ func (s *Service) items(ctx context.Context, d delivery) []item {
 		kind    string
 		actor   *uuid.UUID
 		when    time.Time
+		about   *uuid.UUID
 	}
 	var refs []ref
 	for rows.Next() {
 		var r ref
-		if err := rows.Scan(&r.subject, &r.kind, &r.actor, &r.when); err != nil {
+		if err := rows.Scan(&r.subject, &r.kind, &r.actor, &r.when, &r.about); err != nil {
 			rows.Close()
 			return nil
 		}
@@ -141,6 +152,12 @@ func (s *Service) items(ctx context.Context, d delivery) []item {
 	rows.Close()
 	var out []item
 	for _, r := range refs {
+		if d.kind == MemberChanged || d.kind == InstanceAdminChanged {
+			it := item{Actor: s.personName(ctx, r.actor), When: r.when, Person: s.personName(ctx, r.about)}
+			it.Self = r.about != nil && *r.about == d.recipient
+			out = append(out, it)
+			continue
+		}
 		if r.subject == nil {
 			continue
 		}
@@ -199,6 +216,12 @@ func lookOf(k Kind, space string) look {
 		return look{"Received", "#2563a8", "Sent by", "You are told because it was sent to your personal space.", "What was sent to my personal space?"}
 	case HealthChanged:
 		return look{"System health", "#c62828", "By", "You are told because you are an instance admin.", "Show me the system health."}
+	case MemberChanged:
+		return look{"Access change", "#5b2d8e", "Changed by", "You are told because your role in a space changed. A role says who may do what in the space; it is not about content.",
+			"Which spaces can I use, and with what role?"}
+	case InstanceAdminChanged:
+		return look{"Admin rights", "#9b1c3c", "Changed by", "You are told because the right to administer this instance changed hands, and you hold it or it was yours.",
+			"Who are the instance admins?"}
 	}
 	return look{"Test", "#1b3358", "By", "You are told because an instance admin sent a test notice.", ""}
 }
@@ -229,6 +252,9 @@ type section struct {
 	More    int
 	Prompt  string
 	Reason  string
+	// Rights is set for a change of roles or of the instance admin right: such a notice is about who may do
+	// what, not about content, and the mail makes that the first thing to see.
+	Rights *rightsView
 }
 
 // mailItem is an item with the facts a reader prioritises by, as text. A fact that is the same as another
@@ -266,6 +292,9 @@ func (s *Service) section(ctx context.Context, d delivery) section {
 	if len(sec.Items) > 0 && d.count > len(sec.Items) {
 		sec.More = d.count - len(sec.Items)
 	}
+	if d.kind == MemberChanged || d.kind == InstanceAdminChanged {
+		sec.applyRights(d, space)
+	}
 	return sec
 }
 
@@ -275,8 +304,22 @@ func (sec section) text() string {
 	if sec.Space != "" {
 		b.WriteString("Space: " + sec.Space + "\r\n")
 	}
+	if r := sec.Rights; r != nil {
+		b.WriteString("This is about access, not about content.\r\n")
+		if r.From != "" || r.To != "" {
+			b.WriteString("\r\n  Role: " + strings.TrimSpace(r.From+" -> "+r.To) + "\r\n")
+		}
+		b.WriteString("\r\n" + r.Meaning + "\r\n")
+	}
 	for _, it := range sec.Items {
-		b.WriteString("\r\n  * " + it.Title + "\r\n")
+		title := it.Title
+		if title == "" {
+			title = it.Person
+		}
+		if title == "" {
+			title = "Change"
+		}
+		b.WriteString("\r\n  * " + title + "\r\n")
 		var meta []string
 		if it.Type != "" {
 			meta = append(meta, it.Type)
@@ -299,6 +342,9 @@ func (sec section) text() string {
 	}
 	if sec.More > 0 {
 		fmt.Fprintf(&b, "\r\n  and %d more\r\n", sec.More)
+	}
+	if sec.Rights != nil && sec.Rights.Warn != "" {
+		b.WriteString("\r\n" + sec.Rights.Warn + "\r\n")
 	}
 	if sec.Prompt != "" {
 		b.WriteString("\r\nAsk your assistant: \"" + sec.Prompt + "\"\r\n")
@@ -375,6 +421,8 @@ func (s *Service) mailMessage(ctx context.Context, c Connection, u users.User, d
 	switch {
 	case len(ds) > 1:
 		subject = fmt.Sprintf("%s: %d notices", s.opt.Instance, len(ds))
+	case secs[0].Rights != nil:
+		subject = s.opt.Instance + ": " + secs[0].Badge + " - " + secs[0].Heading
 	case len(secs[0].Items) == 1 && !secs[0].Items[0].Gone:
 		subject += " " + secs[0].Items[0].Title
 	}
