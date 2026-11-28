@@ -48,20 +48,35 @@ func TestMailPreview(t *testing.T) {
 	grantedSelf := rights(InstanceAdminChanged, "granted", "", item{Actor: by, Person: "Anna Example (anna@example.org)", Self: true})
 	grantedOther := rights(InstanceAdminChanged, "granted", "", item{Actor: by, Person: "Anna Example (anna@example.org)"})
 	revokedOther := rights(InstanceAdminChanged, "revoked", "", item{Actor: by, Person: "Ben Beispiel (ben@example.org)"})
+	lkr := lookOf(DailyReport, "")
+	win := "27 Nov 07:00 to 28 Nov 07:00 UTC"
+	instance := section{Badge: lkr.Badge, Accent: lkr.Accent, Heading: "Instance", Window: win, Prompt: "Which drafts are waiting for review, and how is the system?",
+		Reason: "You get this report because you are an instance admin.", Report: []reportRow{
+			{"Knowledge entries", "6 new, 2 changed, 1 archived", false}, {"Skills", "1 saved, 1 published", false},
+			{"Waiting for review", "3 drafts, the oldest for 2 days", true}, {"Decisions", "4 approved, 1 returned", false},
+			{"Review date passed", "5 entries", true}, {"New accounts", "2", false}, {"Roles changed", "3", false},
+			{"Failing health checks", "embedder", true}, {"Space nearly full", "Operations: text 86 %", true}}}
+	spaceRep := section{Badge: lkr.Badge, Accent: lkr.Accent, Heading: "Operations", Window: win, Prompt: "Which drafts are waiting for review in Operations?",
+		Reason: "You get this report because you review drafts in this space.", Report: []reportRow{
+			{"Waiting for review", "1 draft, the oldest for 5 h", true}, {"Decisions", "2 approved", false}}}
+	quiet := section{Badge: lkr.Badge, Accent: lkr.Accent, Heading: "Personal", Window: win, Note: "Nothing to report for this period.",
+		Reason: "You get this report because you administer this space."}
 	cases := map[string]struct {
 		secs []section
 		card *statusCard
 	}{
-		"waiting":       {[]section{waiting}, nil},
-		"returned":      {[]section{returned}, nil},
-		"health":        {[]section{health}, card},
-		"combined":      {[]section{waiting, returned}, nil},
-		"role-changed":  {[]section{changed}, nil},
-		"role-added":    {[]section{added}, nil},
-		"role-removed":  {[]section{removed}, nil},
-		"admin-self":    {[]section{grantedSelf}, nil},
-		"admin-granted": {[]section{grantedOther}, nil},
-		"admin-revoked": {[]section{revokedOther}, nil},
+		"waiting":         {[]section{waiting}, nil},
+		"returned":        {[]section{returned}, nil},
+		"health":          {[]section{health}, card},
+		"combined":        {[]section{waiting, returned}, nil},
+		"report-instance": {[]section{instance}, nil},
+		"report-spaces":   {[]section{spaceRep, quiet}, nil},
+		"role-changed":    {[]section{changed}, nil},
+		"role-added":      {[]section{added}, nil},
+		"role-removed":    {[]section{removed}, nil},
+		"admin-self":      {[]section{grantedSelf}, nil},
+		"admin-granted":   {[]section{grantedOther}, nil},
+		"admin-revoked":   {[]section{revokedOther}, nil},
 	}
 	dir := os.Getenv("ATRIUM_MAIL_PREVIEW")
 	for name, c := range cases {

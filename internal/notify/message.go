@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/behringer24/atrium-tablinum/internal/authz"
 	"github.com/behringer24/atrium-tablinum/internal/users"
 )
 
@@ -216,6 +217,8 @@ func lookOf(k Kind, space string) look {
 		return look{"Received", "#2563a8", "Sent by", "You are told because it was sent to your personal space.", "What was sent to my personal space?"}
 	case HealthChanged:
 		return look{"System health", "#c62828", "By", "You are told because you are an instance admin.", "Show me the system health."}
+	case DailyReport:
+		return look{"Daily report", "#34607f", "", "", ""}
 	case MemberChanged:
 		return look{"Access change", "#5b2d8e", "Changed by", "You are told because your role in a space changed. A role says who may do what in the space; it is not about content.",
 			"Which spaces can I use, and with what role?"}
@@ -252,6 +255,10 @@ type section struct {
 	More    int
 	Prompt  string
 	Reason  string
+	// Report holds the figures of a daily report; Window names the period and Note says that there is nothing in it.
+	Report []reportRow
+	Window string
+	Note   string
 	// Rights is set for a change of roles or of the instance admin right: such a notice is about who may do
 	// what, not about content, and the mail makes that the first thing to see.
 	Rights *rightsView
@@ -278,6 +285,15 @@ func (s *Service) section(ctx context.Context, d delivery) section {
 		heading = strings.TrimSuffix(heading, " Ask your assistant for the system health.")
 	}
 	sec := section{Badge: lk.Badge, Accent: lk.Accent, Heading: heading, Space: space, Prompt: lk.Prompt, Reason: lk.Reason}
+	if d.kind == DraftWaiting && d.recipient != uuid.Nil {
+		// An instance admin who has no role of their own in the space is told because the space has no admin of
+		// its own: say so, so that a mail that looks unexpected is understood.
+		if u, err := s.users.Get(ctx, d.recipient); err == nil && u.InstanceAdmin {
+			if ex, err := s.checker.ExplicitRoles(ctx, u); err == nil && !ex.Can(d.space, authz.Curator) {
+				sec.Reason = "You are told because you are an instance admin and this space has no admin of its own. Name one (space_add_member) and you are no longer told of its drafts."
+			}
+		}
+	}
 	now := s.now()
 	for _, it := range s.items(ctx, d) {
 		mi := mailItem{item: it, Age: ago(now, it.When)}
@@ -303,6 +319,18 @@ func (sec section) text() string {
 	b.WriteString(strings.ToUpper(sec.Badge) + "\r\n" + sec.Heading + "\r\n")
 	if sec.Space != "" {
 		b.WriteString("Space: " + sec.Space + "\r\n")
+	}
+	if sec.Window != "" {
+		b.WriteString("Period: " + sec.Window + "\r\n")
+	}
+	for _, r := range sec.Report {
+		b.WriteString("\r\n  " + r.Label + ": " + r.Value)
+	}
+	if len(sec.Report) > 0 {
+		b.WriteString("\r\n")
+	}
+	if sec.Note != "" {
+		b.WriteString("\r\n" + sec.Note + "\r\n")
 	}
 	if r := sec.Rights; r != nil {
 		b.WriteString("This is about access, not about content.\r\n")
@@ -399,6 +427,19 @@ func reasons(secs []section) []string {
 func preheader(secs []section) string {
 	if len(secs) == 0 {
 		return ""
+	}
+	if len(secs[0].Report) > 0 {
+		p := secs[0].Heading + ": "
+		for i, r := range secs[0].Report {
+			if i == 2 {
+				break
+			}
+			if i > 0 {
+				p += "; "
+			}
+			p += r.Label + " " + r.Value
+		}
+		return p
 	}
 	if len(secs) == 1 && len(secs[0].Items) > 0 {
 		p := secs[0].Heading

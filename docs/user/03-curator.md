@@ -32,7 +32,7 @@ A **curator** keeps the quality of a space. Curators review what authors submit,
 | Manage members | no, space admins do |
 | Read the audit log | no, instance admins do |
 
-The curator tools are in everybody's tool list, in a short form for those who are no curator yet, so you find them right away after you were made curator (a client that keeps an older list needs its tools reloaded, see the FAQ). Every call is checked per space; without the role it is refused. If your instance admin switched notifications on, you are told by mail or in a chat channel that drafts wait; either way you find work by asking for the review queue.
+The curator tools are in everybody's tool list, in a short form for those who are no curator yet, so you find them right away after you were made curator (a client that keeps an older list needs its tools reloaded, see the FAQ). Every call is checked per space; without the role it is refused. If your instance admin switched notifications on, you are told by mail or in a chat channel that drafts wait, and a daily report, if it is switched on, adds once a day what waits in your spaces and how long the oldest has waited (it is not sent on a day with nothing to report); either way you find work by asking for the review queue.
 
 ## Reviewing knowledge
 

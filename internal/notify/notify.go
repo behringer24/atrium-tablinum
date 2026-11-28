@@ -128,6 +128,8 @@ type Options struct {
 	Instance string
 	// Mailer replaces the SMTP delivery; for tests.
 	Mailer func(ctx context.Context, c Connection, to string, msg []byte) error
+	// Now replaces the clock; for tests.
+	Now func() time.Time
 }
 
 // Service routes and delivers notices.
@@ -145,6 +147,7 @@ type Service struct {
 	now  func() time.Time
 
 	mu          sync.Mutex
+	quota       QuotaReader // for the storage warnings of the daily report; nil = none
 	lastCleanup time.Time
 	health      map[string]bool // check name -> ok, for WatchHealth
 	status      []CheckResult   // the last result of every check, in order, for the status card of a mail
@@ -158,6 +161,9 @@ func New(pool *pgxpool.Pool, u *users.Store, checker *authz.Checker, sp *spaces.
 	s.mail = sendSMTP
 	if opt.Mailer != nil {
 		s.mail = opt.Mailer
+	}
+	if opt.Now != nil {
+		s.now = opt.Now
 	}
 	return s
 }
