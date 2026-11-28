@@ -4,12 +4,19 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-11-28
+
+A patch release that completes the notifications of 0.8.0: a change of rights was the one thing nobody was told about.
+
+### Upgrade notes
+- **The new events are off until you choose them.** A connection that already has events chosen keeps exactly those. To get the rights mails, add `member_changed` and `instance_admin_changed` to the connection (*"Send the notices about changed roles to the connection mail."*, `admin_notifications`). No database migration, nothing to change in `config.yaml`; instances that do not use notifications are not affected.
+
 ### Added
 - **Notifications about rights:** a person is told by mail when they are added to a team space, when their role in it changes or when they are removed (event `member_changed`), and when the instance admin right is granted to them or taken from them. The other instance admins are told about a change of the instance admin right too (event `instance_admin_changed`), because it is the right to administer everything and nobody should learn by chance that it changed hands. These mails look different from the notices about content on purpose: a solid band in its own colour that says *about access, not about content*, the role before and after as two chips, what the role allows, who changed it and when, and a line for the case that it was not expected. A web hook says only that a membership or the admin rights changed and names nobody. Only a person's own entry in a space is announced, not an entry of a group or a role that comes from a group or from a space above. Nothing is written while notifications are off, and there is no migration. The event is written right after the change, not inside it: if that fails the change stays and the failure is logged. The tool `admin_notifications` lists the two new events. See [docs/design/notifications.md](docs/design/notifications.md).
 
 ### Changed
 - **The documentation names the way to refresh a tool list:** where it said that an assistant with an older tool list must reconnect, it now says to reload the tools of the connector in the assistant's settings and open a new chat; Claude and ChatGPT both have a function for it.
-## [0.8.0] - 2026-11-30
+## [0.8.0] - 2026-11-28
 
 ### Added
 - **Notifications:** people are told that something waits for them, by mail or by web hook. The events are a draft waiting for review (told: the curators and admins of the space), a draft approved or returned (the author), something sent to a personal space (its owner) and a health check that changed (the instance admins). A mail is sent as HTML (with a plain-text part) in the colours of Atrium, built to be read at a glance: a badge for the kind of notice, then for each entry the title, type, author, the person who caused it, when it happened and the note of a decision, a suggested question for the assistant and a line saying why you are told; the text of an entry is never in it. A mail about a health change also shows a status card: how many checks are ok as a bar, and every check with its state and a short detail. A web hook names no title and no person, because its readers are a channel. The connections (a web hook for Slack or another receiver, an SMTP server) are set in `config.yaml` under `notifications`, with their secrets; the new tool `admin_notifications` (instance admins) chooses which events go through which connection, instant or as a daily digest, tests a connection and shows what was sent and given up. Delivery goes through an outbox in the database with retries; web hooks are HTTPS only, refuse private addresses and follow no redirects. This edition uses one web hook and one SMTP connection. Off by default; `admin_health` gets a check `notifications`. Design: [docs/design/notifications.md](docs/design/notifications.md); guide: [Notifications](docs/user/05-instance-admin.md#notifications).
