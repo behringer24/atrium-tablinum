@@ -4,11 +4,16 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-30
+
 ### Added
 - **Notifications:** people are told that something waits for them, by mail or by web hook. The events are a draft waiting for review (told: the curators and admins of the space), a draft approved or returned (the author), something sent to a personal space (its owner) and a health check that changed (the instance admins). A mail is sent as HTML (with a plain-text part) in the colours of Atrium, built to be read at a glance: a badge for the kind of notice, then for each entry the title, type, author, the person who caused it, when it happened and the note of a decision, a suggested question for the assistant and a line saying why you are told; the text of an entry is never in it. A mail about a health change also shows a status card: how many checks are ok as a bar, and every check with its state and a short detail. A web hook names no title and no person, because its readers are a channel. The connections (a web hook for Slack or another receiver, an SMTP server) are set in `config.yaml` under `notifications`, with their secrets; the new tool `admin_notifications` (instance admins) chooses which events go through which connection, instant or as a daily digest, tests a connection and shows what was sent and given up. Delivery goes through an outbox in the database with retries; web hooks are HTTPS only, refuse private addresses and follow no redirects. This edition uses one web hook and one SMTP connection. Off by default; `admin_health` gets a check `notifications`. Design: [docs/design/notifications.md](docs/design/notifications.md); guide: [Notifications](docs/user/05-instance-admin.md#notifications).
 
 ### Upgrade notes
-- **One database migration, forward only.** 00019 adds the tables of the notification outbox and the choices of the instance admin. They stay empty while `notifications.enabled` is off, which is the default; nothing changes without the new section in `config.yaml`.
+- **Two database migrations, forward only.** 00019 adds the tables of the notification outbox and the choices of the instance admin, 00020 a column that lets a mail list the notices it merges. A server that ran 0.8.0 must not simply go back to 0.7.1: take a backup first (`scripts/backup.sh`). They stay empty while `notifications.enabled` is off, which is the default; nothing changes without the new section in `config.yaml`.
+
+### Changed
+- **Dependencies updated:** `aws-sdk-go-v2/config` 1.33.21, `aws-sdk-go-v2/service/bedrockruntime` 1.64.0 and `smithy-go` 1.28.10, all for the Bedrock embedding backend.
 
 ## [0.7.1] - 2026-11-26
 
