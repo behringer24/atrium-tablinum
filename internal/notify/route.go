@@ -119,6 +119,13 @@ func (s *Service) recipientsOf(ctx context.Context, ev RoutedEvent) ([]uuid.UUID
 		if ev.Event.SpaceID == nil {
 			return nil, nil
 		}
+		// The curators and admins of the space. An instance admin is admin of every space without having been
+		// made one, and would be told of every draft everywhere; so an instance admin is told only when the space
+		// has no admin of its own, all of them then. That also reminds them to name one. An instance admin who is
+		// curator or admin of the space by an entry of their own is told like anybody else.
+		space := *ev.Event.SpaceID
+		var fallback []users.User
+		explicitAdmin := false
 		for _, u := range ev.people.all {
 			if !u.Active || u.IsService() {
 				continue
@@ -127,9 +134,27 @@ func (s *Service) recipientsOf(ctx context.Context, ev RoutedEvent) ([]uuid.UUID
 			if err != nil {
 				return nil, err
 			}
-			if roles.Can(*ev.Event.SpaceID, authz.Curator) {
-				cands = append(cands, u)
+			if !roles.Can(space, authz.Curator) {
+				continue
 			}
+			explicit := roles
+			if u.InstanceAdmin {
+				if explicit, err = s.checker.ExplicitRoles(ctx, u); err != nil {
+					return nil, err
+				}
+			}
+			if explicit.Can(space, authz.Admin) && u.Email != "" {
+				explicitAdmin = true
+			}
+			switch {
+			case explicit.Can(space, authz.Curator):
+				cands = append(cands, u)
+			case u.InstanceAdmin:
+				fallback = append(fallback, u)
+			}
+		}
+		if !explicitAdmin {
+			cands = append(cands, fallback...)
 		}
 	}
 	var out []uuid.UUID

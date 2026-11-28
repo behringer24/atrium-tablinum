@@ -4,6 +4,17 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+### Upgrade notes
+- **One database migration, forward only.** 00021 adds four columns to the choices of the instance admin (`notification_settings`). The daily report is off until an instance admin switches it on for a mail connection; nothing changes before.
+
+### Changed
+- **Instance admins are told of a waiting draft only when the space has no admin of its own.** Before, every instance admin got the mail "a draft waits" for every space, because an instance admin is admin of every space without having been made one. Now the curators and admins who have an entry in the space are told (also through a group or a space above), and **all** instance admins only if the space has no active admin of its own, which also reminds them to name one. An instance admin who is curator or admin of a space by an entry of their own is told like any curator. Health and changes of the admin right still go to every instance admin.
+
+### Added
+- **A daily report by mail:** once a day, at a time the instance admin chooses (UTC, 07:00 by default), a mail with the figures of the last 24 hours and of what waits, for each person by their role. Instance admins get the figures of the instance: knowledge entries and skills that are new, changed, archived or deleted, drafts that wait (and for how long), decisions, entries whose review date has passed, new accounts, changed roles, new or archived spaces, failing health checks, notices that were given up and spaces that are nearly full. Space admins get a part for each space they administer, curators one with what concerns the review. A person with several roles gets one mail with a part for each space. The mail holds counts only: no title, no text of an entry and no name of a person; personal spaces are not counted at all. What a person gets is worked out with their rights when the mail is made.
+- **A report with nothing in it is not sent.** Nobody gets a mail that says that nothing happened. A connection can be set to send empty reports (`report_empty`), for an admin who wants the mail as a sign that the server is alive.
+- The report is chosen apart from the events (`admin_notifications set` with `report`, `report_at` and `report_empty`, mail connections only), so it works with instant notices switched off and does not change them. `admin_notifications report` sends the report of the last 24 hours to the instance admin's own address at once, to see what it looks like. See [docs/design/notifications.md](docs/design/notifications.md) and the [guide](docs/user/05-instance-admin.md#notifications).
+
 ## [0.8.1] - 2026-11-28
 
 A patch release that completes the notifications of 0.8.0: a change of rights was the one thing nobody was told about.

@@ -187,6 +187,18 @@ func (c *Checker) EffectiveRoles(ctx context.Context, u users.User) (Roles, erro
 	return roles, nil
 }
 
+// ExplicitRoles is what a person holds through their own entries, their groups, the spaces above and the default
+// roles, without the role of admin in every space that an instance admin has. It is for the one question whom a
+// notice is for when somebody is only implicitly admin of a space. It is not cached; do not use it to check a right.
+func (c *Checker) ExplicitRoles(ctx context.Context, u users.User) (Roles, error) {
+	rows, err := c.load(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	u.InstanceAdmin = false
+	return compute(u, rows), nil
+}
+
 func (c *Checker) load(ctx context.Context, userID uuid.UUID) ([]spaceRow, error) {
 	pgRows, err := c.pool.Query(ctx, rolesQuery, userID)
 	if err != nil {

@@ -3,6 +3,7 @@ package notify_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -56,7 +57,8 @@ type flow struct {
 	mu     sync.Mutex
 	mails  []sentMail
 	hooks  []map[string]any
-	status int // answer of the web hook
+	status int           // answer of the web hook
+	clock  time.Duration // how far the clock of the service is ahead of the real one
 }
 
 func newFlow(t *testing.T) *flow {
@@ -88,6 +90,11 @@ func newFlow(t *testing.T) *flow {
 			{Name: "mail", Type: "smtp", Host: "mail.test", Port: 587, TLS: "starttls", From: "atrium@x.de"},
 		},
 		MaxWebhooks: 1, MaxMail: 1,
+		Now: func() time.Time {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			return time.Now().Add(f.clock)
+		},
 		Mailer: func(_ context.Context, _ notify.Connection, to string, msg []byte) error {
 			f.mu.Lock()
 			defer f.mu.Unlock()
@@ -536,4 +543,185 @@ func TestRightsChangesAreToldToThePersonAndTheInstanceAdmins(t *testing.T) {
 	if h, _ := json.Marshal(f.hooks); strings.Contains(string(h), "anna") || len(f.hooks) != 1 || f.hooks[0]["type"] != "instance_admin_changed" {
 		t.Errorf("a web hook names nobody: %s", h)
 	}
+}
+
+func TestDailyReportIsMadeOncePerRoleAndNotSentWhenEmpty(t *testing.T) {
+	f := newFlow(t)
+	ops, err := f.spaces.CreateTeam(f.ctx, spaces.CreateParams{Slug: "ops", Name: "Operations", RequireApproval: true, DefaultRole: authz.Reader})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hr, err := f.spaces.CreateTeam(f.ctx, spaces.CreateParams{Slug: "hr", Name: "Personal", DefaultRole: authz.Reader})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.actor("boss@x.de")
+	_ = f.member(ops, f.actor("cora@x.de"), authz.Curator)
+	author := f.member(ops, f.actor("anna@x.de"), authz.Author)
+	sam := f.member(hr, f.actor("sam@x.de"), authz.Admin)
+	for _, title := range []string{"Geheimtitel Eins", "Geheimtitel Zwei"} {
+		if _, err := f.docs.Store(f.ctx, author, docs.StoreParams{SpaceID: ops.ID, Title: title, Content: "text " + title, Force: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The report is chosen apart from the events: no event is on, a report is.
+	f.clock = 2 * time.Hour
+	at := time.Now().Add(f.clock).Add(-time.Minute).UTC().Format("15:04")
+	yes := true
+	if _, _, err := f.svc.SetSetting(f.ctx, "mail", notify.Patch{Report: &yes, ReportAt: &at}, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.svc.SetSetting(f.ctx, "auto", notify.Patch{Report: &yes}, uuid.New()); err == nil {
+		t.Errorf("the report goes by mail: a web hook cannot have it")
+	}
+	// Switching it on starts with the next occurrence of its time; this test lets the time of today count.
+	if _, err := f.pool.Exec(f.ctx, `UPDATE notification_settings SET report_last = now() - interval '2 days' WHERE connection = 'mail'`); err != nil {
+		t.Fatal(err)
+	}
+	f.run()
+	mails := f.mailTo()
+	if len(mails) != 2 || mails["boss@x.de"] == "" || mails["cora@x.de"] == "" {
+		t.Fatalf("the instance admin and the curator get a report; the author, and the space admin of a quiet space, do not: %v", keys(mails))
+	}
+	for _, want := range []string{"Daily report", "Instance", "Knowledge entries", "2 new", "Waiting for review", "2 drafts", " UTC"} {
+		if !strings.Contains(mails["boss@x.de"], want) {
+			t.Errorf("the report of the instance lacks %q: %s", want, mails["boss@x.de"])
+		}
+	}
+	for _, want := range []string{"Operations", "Waiting for review", "2 drafts"} {
+		if !strings.Contains(mails["cora@x.de"], want) {
+			t.Errorf("the report of the curator lacks %q: %s", want, mails["cora@x.de"])
+		}
+	}
+	if strings.Contains(mails["cora@x.de"], "Knowledge entries") {
+		t.Errorf("a curator is told about the review, not about the activity of the space")
+	}
+	for who, m := range mails {
+		if strings.Contains(m, "Geheimtitel") || strings.Contains(m, "anna@x.de") {
+			t.Errorf("a report holds figures, no title and no person (%s): %s", who, m)
+		}
+	}
+	if n := f.count(`SELECT count(*) FROM notification_deliveries WHERE kind = 'daily_report' AND recipient_id = $1`, sam.User.ID); n != 0 {
+		t.Errorf("an empty report leaves no delivery behind: %d", n)
+	}
+
+	// Once a day: running again changes nothing.
+	f.mails = nil
+	f.run()
+	if len(f.mailTo()) != 0 {
+		t.Errorf("a report is made once a day")
+	}
+
+	// A connection can be set to send empty reports.
+	f.mails = nil
+	if _, _, err := f.svc.SetSetting(f.ctx, "mail", notify.Patch{ReportEmpty: &yes}, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(f.ctx, `UPDATE notification_settings SET report_last = now() - interval '2 days' WHERE connection = 'mail'`); err != nil {
+		t.Fatal(err)
+	}
+	f.run()
+	mails = f.mailTo()
+	if mails["sam@x.de"] == "" || !strings.Contains(mails["sam@x.de"], "Nothing to report for this period.") {
+		t.Errorf("with report_empty the space admin gets a report that says there is nothing: %v", mails["sam@x.de"])
+	}
+
+	// What a person gets is decided with the rights at the moment of sending: a delivery for somebody who has no role
+	// any more is dropped.
+	f.mails = nil
+	rita := f.actor("rita@x.de")
+	if _, err := f.pool.Exec(f.ctx, `INSERT INTO notification_deliveries (connection, kind, space_id, recipient_id, detail, send_after)
+		VALUES ('mail', 'daily_report', $1, $2, $3, now())`, uuid.Nil, rita.User.ID, time.Now().Add(f.clock).UTC().Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+	f.run()
+	if len(f.mailTo()["rita@x.de"]) != 0 {
+		t.Errorf("a person without a role gets no report")
+	}
+
+	// The report can be sent at once to look at it.
+	f.mails = nil
+	boss := f.actor("boss@x.de")
+	if err := f.svc.SendReportNow(f.ctx, "mail", boss.User); err != nil {
+		t.Fatal(err)
+	}
+	if m := f.mailTo()["boss@x.de"]; !strings.Contains(m, "Instance") {
+		t.Errorf("SendReportNow sends the report: %s", m)
+	}
+}
+
+func TestInstanceAdminsAreToldOfDraftsOnlyWhenTheSpaceHasNoAdminOfItsOwn(t *testing.T) {
+	f := newFlow(t)
+	ops, err := f.spaces.CreateTeam(f.ctx, spaces.CreateParams{Slug: "ops", Name: "Operations", RequireApproval: true, DefaultRole: authz.Reader})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.actor("boss@x.de")
+	second := f.actor("boss2@x.de")
+	if err := f.users.SetInstanceAdmin(f.ctx, second.User.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.member(ops, f.actor("cora@x.de"), authz.Curator)
+	author := f.member(ops, f.actor("anna@x.de"), authz.Author)
+	f.choose("mail", true, "", "draft_waiting")
+	n := 0
+	draft := func() map[string]string {
+		t.Helper()
+		f.mails = nil
+		n++
+		if _, err := f.docs.Store(f.ctx, author, docs.StoreParams{SpaceID: ops.ID, Title: fmt.Sprintf("Entwurf %d", n), Content: fmt.Sprintf("text %d", n), Force: true}); err != nil {
+			t.Fatal(err)
+		}
+		f.run()
+		return f.mailTo()
+	}
+	told := func(m map[string]string, who ...string) {
+		t.Helper()
+		if len(m) != len(who) {
+			t.Fatalf("told %v, want %v", keys(m), who)
+		}
+		for _, w := range who {
+			if m[w] == "" {
+				t.Fatalf("%s is not told: %v", w, keys(m))
+			}
+		}
+	}
+
+	// No admin of the space: all instance admins are told, with the curator, and the mail says why.
+	m := draft()
+	told(m, "boss@x.de", "boss2@x.de", "cora@x.de")
+	if !strings.Contains(m["boss@x.de"], "no admin of its own") || strings.Contains(m["cora@x.de"], "no admin of its own") {
+		t.Errorf("the instance admin is told why, the curator is not: %s", m["boss@x.de"])
+	}
+
+	// An admin of the space: the instance admins are not told any more, the admin and the curator are.
+	ada := f.member(ops, f.actor("ada@x.de"), authz.Admin)
+	told(draft(), "ada@x.de", "cora@x.de")
+
+	// Several admins of the space are all told.
+	ada2 := f.member(ops, f.actor("ada2@x.de"), authz.Admin)
+	told(draft(), "ada@x.de", "ada2@x.de", "cora@x.de")
+
+	// A locked admin is no admin: the instance admins are told again.
+	if err := f.users.SetActive(f.ctx, ada.User.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.users.SetActive(f.ctx, ada2.User.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	f.checker.InvalidateAll()
+	told(draft(), "boss@x.de", "boss2@x.de", "cora@x.de")
+
+	// An instance admin who is curator of the space by an entry of their own is told like any curator, even when the
+	// space has an admin.
+	if err := f.users.SetActive(f.ctx, ada.User.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	f.checker.InvalidateAll()
+	boss := f.actor("boss@x.de")
+	if err := f.spaces.SetMember(f.ctx, ops.ID, spaces.PrincipalUser, boss.User.ID, authz.Curator, boss.User.ID); err != nil {
+		t.Fatal(err)
+	}
+	told(draft(), "ada@x.de", "boss@x.de", "cora@x.de")
 }

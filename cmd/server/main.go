@@ -207,6 +207,9 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 		Share:               shareOpt,
 		Notify:              emitter,
 	})
+	if notifier != nil {
+		notifier.SetQuota(quotaStore) // for the storage warnings of the daily report
+	}
 	skillStore := skills.New(pool, spaceStore, skills.Options{AllowSelfApproval: cfg.Skills.AllowSelfApproval, Quota: quotaStore, Share: shareOpt, Notify: emitter})
 	searchSvc, err := search.New(pool, emb, search.Config{
 		FTSLanguages: cfg.Search.FTSLanguages, CandidatesPerMethod: cfg.Search.CandidatesPerMethod, RRFK: cfg.Search.RRFK,

@@ -49,6 +49,9 @@ func (s *Service) Run(ctx context.Context) error {
 	if err := s.route(ctx); err != nil {
 		return err
 	}
+	if err := s.reports(ctx); err != nil {
+		return err
+	}
 	if err := s.send(ctx); err != nil {
 		return err
 	}
@@ -192,8 +195,9 @@ func (s *Service) send(ctx context.Context) error {
 
 	// A mail names everything due for one person in one message; a web hook gets one call for each delivery.
 	type mailKey struct {
-		conn string
-		to   uuid.UUID
+		conn   string
+		to     uuid.UUID
+		report bool // the daily report is a mail of its own
 	}
 	mails := map[mailKey][]delivery{}
 	var mailOrder []mailKey
@@ -205,7 +209,7 @@ func (s *Service) send(ctx context.Context) error {
 			continue
 		}
 		if c.Type == "smtp" {
-			k := mailKey{d.connection, d.recipient}
+			k := mailKey{d.connection, d.recipient, d.kind == DailyReport}
 			if _, seen := mails[k]; !seen {
 				mailOrder = append(mailOrder, k)
 			}
@@ -222,6 +226,10 @@ func (s *Service) send(ctx context.Context) error {
 	}
 	for _, k := range mailOrder {
 		c, _ := s.connection(k.conn)
+		if k.report {
+			s.settle(ctx, mails[k], s.sendReportTo(ctx, c, k.to, mails[k][0], settings[k.conn].ReportEmpty))
+			continue
+		}
 		s.settle(ctx, mails[k], s.sendMailTo(ctx, c, k.to, mails[k]))
 	}
 	return nil
@@ -241,6 +249,13 @@ type retryError struct {
 func (e *retryError) Error() string { return e.msg }
 
 func (s *Service) settle(ctx context.Context, ds []delivery, err error) {
+	if errors.Is(err, errNothingToReport) {
+		// An empty report is not sent and leaves nothing behind: it was not a notice that was sent.
+		for _, d := range ds {
+			_, _ = s.pool.Exec(context.WithoutCancel(ctx), `DELETE FROM notification_deliveries WHERE id = $1`, d.id)
+		}
+		return
+	}
 	if err == nil {
 		s.finish(ctx, ds, nil, false)
 		return

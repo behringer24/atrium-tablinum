@@ -82,7 +82,14 @@ var htmlMail = template.Must(template.New("mail").Parse(`<!doctype html>
 <span style="display:inline-block;background:{{.Accent}};color:#ffffff;border-radius:999px;padding:3px 11px;font-size:11px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;">{{.Badge}}</span>
 <div style="font-size:21px;line-height:1.3;font-weight:600;color:#1b3358;margin-top:10px;">{{.Heading}}</div>
 {{if .Space}}<div style="font-size:14px;color:#5b6472;margin-top:4px;">Space &middot; <b style="color:#1c1c1c;">{{.Space}}</b></div>{{end}}
+{{if .Window}}<div style="font-size:13px;color:#5b6472;margin-top:4px;">{{.Window}}</div>{{end}}
 </td></tr>{{end}}
+{{if .Report}}<tr><td style="padding:8px 24px 0 24px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #eef0f3;">
+{{range .Report}}<tr><td style="padding:10px 0;font-size:14px;color:#5b6472;border-bottom:1px solid #eef0f3;width:42%;" valign="top">{{.Label}}</td>
+<td style="padding:10px 0;font-size:14px;font-weight:600;border-bottom:1px solid #eef0f3;color:{{if .Alert}}#b7791f{{else}}#1c1c1c{{end}};" valign="top">{{.Value}}</td></tr>
+{{end}}</table></td></tr>{{end}}
+{{if .Note}}<tr><td style="padding:12px 24px 0 24px;font-size:14px;color:#5b6472;">{{.Note}}</td></tr>{{end}}
 {{range .Items}}<tr><td style="padding:8px 24px 0 24px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f7f9;border-left:4px solid {{$sec.Accent}};border-radius:6px;"><tr><td style="padding:12px 14px;">
 {{if .Title}}<div style="font-size:16px;line-height:1.35;font-weight:600;color:#1c1c1c;">{{.Title}}</div>{{end}}
@@ -121,3 +128,11 @@ var htmlMail = template.Must(template.New("mail").Parse(`<!doctype html>
 {{range .Reasons}}{{.}}<br>{{end}}{{.Instance}} &middot; {{.Product}} Tablinum</td></tr>
 </table></td></tr></table></body></html>
 `))
+
+// reportRow is one line of a daily report: what it is about and its figure. An alert is something that needs a
+// look (a draft that waits, a failing check); the rest is for information.
+type reportRow struct {
+	Label string
+	Value string
+	Alert bool
+}
