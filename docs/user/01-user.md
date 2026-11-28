@@ -35,7 +35,7 @@ You connect an assistant once per assistant. You need the address of your Atrium
 2. The assistant opens a login page of Atrium. Log in with your organisation account (for example Google or Microsoft). Only accounts your administrator allowed can log in.
 3. The first time you connect an assistant, Atrium asks you to **allow** it. You see the name the application gave itself, the address it sends you back to (for example `claude.ai`) and your account. Allow it only if you started this connection yourself; if the question is unexpected, choose **Deny**. The name is chosen by the application and is no proof of who it is, so look at the address as well. Atrium remembers your answer for that assistant and does not ask again at the next login.
 4. After the login the assistant can use Atrium. Tools may be loaded on demand: in a fresh chat the assistant sometimes needs a moment before it knows what Atrium contains.
-5. Try it: *"Which Atrium spaces can I use?"* The assistant answers with your spaces and roles.
+5. Try it: *"Which Atrium spaces can I use?"* The assistant answers with your spaces and roles. If your instance admin switched notifications on, you also get a mail when your role in a space changes.
 
 Connections last as long as you stay active. Atrium ends every login after 90 days at the latest, and you log in again. You can see where you are logged in and end logins yourself (see [Your logins and your safety](#your-logins-and-your-safety)).
 

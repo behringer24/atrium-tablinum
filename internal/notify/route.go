@@ -83,10 +83,11 @@ func hasEvent(list []Kind, k Kind) bool {
 
 // recipientsOf names the people who get a mail about the event, by their role at this moment. The person
 // who caused the event is not told about their own action; locked accounts and service accounts get nothing.
+// A role in a team space is told to the person it belongs to only, never to the other members of the space.
 func (s *Service) recipientsOf(ctx context.Context, ev RoutedEvent) ([]uuid.UUID, error) {
 	var cands []users.User
 	switch ev.Event.Kind {
-	case DraftApproved, DraftReturned, ItemReceived:
+	case DraftApproved, DraftReturned, ItemReceived, MemberChanged:
 		if ev.Event.RecipientID == nil {
 			return nil, nil
 		}
@@ -96,6 +97,19 @@ func (s *Service) recipientsOf(ctx context.Context, ev RoutedEvent) ([]uuid.UUID
 		}
 		cands = []users.User{u}
 	case HealthChanged:
+		for _, u := range ev.people.all {
+			if u.InstanceAdmin {
+				cands = append(cands, u)
+			}
+		}
+	case InstanceAdminChanged:
+		// The person whose right changed, and the other instance admins: a change of who holds the right
+		// to administer everything is the one thing none of them should learn by chance.
+		if ev.Event.RecipientID != nil {
+			if u, err := s.users.Get(ctx, *ev.Event.RecipientID); err == nil {
+				cands = append(cands, u)
+			}
+		}
 		for _, u := range ev.people.all {
 			if u.InstanceAdmin {
 				cands = append(cands, u)
@@ -119,10 +133,12 @@ func (s *Service) recipientsOf(ctx context.Context, ev RoutedEvent) ([]uuid.UUID
 		}
 	}
 	var out []uuid.UUID
+	seen := map[uuid.UUID]bool{}
 	for _, u := range cands {
-		if !u.Active || u.IsService() || u.Email == "" {
+		if !u.Active || u.IsService() || u.Email == "" || seen[u.ID] {
 			continue
 		}
+		seen[u.ID] = true
 		if ev.Event.ActorID != nil && *ev.Event.ActorID == u.ID {
 			continue
 		}
