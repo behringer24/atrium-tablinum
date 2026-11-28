@@ -122,7 +122,7 @@ What to know:
 
 - **An instance admin is admin in every team space**, including spaces created later, and can use all `admin_*` tools. Personal spaces stay closed to them. Grant the right to as few people as needed; in a small company that is typically the management plus the person who runs the system.
 - **You cannot revoke your own right**, nor a right from the configuration. Another instance admin revokes yours.
-- **A granted right takes effect for the tools at the next connection** of the person's assistant (assistants read the tool list once per connection); a revoked right ends at the next call.
+- **A granted right takes effect for the tools when the person's assistant reloads its tool list** (assistants read it once per connection; the person can reload the tools of the connector in the assistant's settings and open a new chat, no reconnect needed); a revoked right ends at the next call. With [notifications](#notifications) switched on, the person and the other instance admins are told by mail when the right is granted or revoked.
 - **Offboarding removes a granted right** (`admin_offboard_user`), so reactivating an account does not bring it back. A locked account cannot be granted the right.
 - This right always carries both: the content of all team spaces and the operation of the system. The Pro edition can separate them ([Atrium Pro](../pro/pro-edition.md#separating-content-from-operations)).
 
@@ -262,7 +262,7 @@ Users can send a knowledge entry or a skill to a colleague (`share_knowledge`, `
 
 ## Notifications
 
-Notifications tell people that something waits for them. They are **off by default**; the reasons and the details are in the [design note](../design/notifications.md).
+Notifications tell people that something waits for them, or that their rights changed. They are **off by default**; the reasons and the details are in the [design note](../design/notifications.md).
 
 | Event | Who is told by mail |
 |---|---|
@@ -270,8 +270,12 @@ Notifications tell people that something waits for them. They are **off by defau
 | `draft_approved`, `draft_returned`: a curator decided on a draft | its author |
 | `item_received`: somebody sent an entry or skill to a personal space | the owner of that space |
 | `health_changed`: a check of `admin_health` changed between ok and failing | the instance admins |
+| `member_changed`: a person was added to a team space, their role in it changed or they were removed | that person only |
+| `instance_admin_changed`: the instance admin right was granted or revoked | the person and the other instance admins |
 
 A mail says that something waits ("3 drafts wait for review in the space Operations") and lists what it is: title, type, author, who submitted, approved, returned or sent it, and the note of a return, as an HTML mail in the colours of Atrium with a plain-text part. Each mail carries a badge for the kind of notice, when it happened, a suggested question for the assistant and a line saying why the person is told. It never contains the text of an entry. A mail about a health change shows a status card with every check, its state and a short detail. A web hook (Slack and others) says only that something waits and names no title and no person, because a channel has other readers than the space. Mails go to people who are curator, author or owner by role, but a mailbox is another system: if your organisation does not want titles in mail, keep notifications to the web hook. Nobody is told of their own action, and locked accounts get nothing. Who counts as curator is worked out from the rights at the moment the notice is made (groups, inherited roles and instance admins included).
+
+**Mails about rights look different on purpose.** A change of roles or of the instance admin right is about who may do what, not about content, and it must not be mistaken for a review reminder. The mail opens with a solid band in its own colour (violet for a role in a space, crimson for the admin right) that says *about access, not about content*, shows the role before and after (*Reader -> Admin*), says what the role allows, who changed it and when, and what to do if it was not expected: ask an admin of the space, or, for the admin right, look at the audit log (*"Who are the instance admins, and who changed this?"*). A role is told to the person it belongs to, not to the other members of the space; the instance admin right is also told to the other instance admins, because it is the right to administer everything and nobody should learn by chance that it changed hands. The first members of a new space are told as well. Only a person's own entry counts: an entry of a group, the default role of a space or a role inherited from a space above changes the role of many people at once and is not announced. A web hook says only that a membership or the admin rights changed and names nobody. The mail does not ask people to reconnect their assistant; one that still shows an older tool list reloads the tools of the connector (Claude and ChatGPT both have a function for this) and opens a new chat.
 
 **Set up the connections once, in `config.yaml`.** A connection is a web hook or an SMTP server. Its address and password are secrets, so they are set in the file (as `${ENV_VAR}` references) and nowhere else: no tool shows an address, and no tool creates or changes a connection.
 
@@ -305,7 +309,7 @@ notifications:
 
 **Watching it.** `admin_health` has a check `notifications`: it says how many connections are on and how many notices wait, and turns `degraded` when notices were given up in the last day or have waited more than 15 minutes with an error. A web hook is retried (30 seconds, 2 minutes, 10 minutes, 1 hour, 6 hours) and then given up; an address that answers 404 or 410 was probably revoked and is given up at once. `admin_notifications` shows the last error per connection, without the address.
 
-**Not covered yet:** reminders that a review date has come, titles in a notice, direct messages to a person in a chat system, and different connections per space (see the [roadmap](../../ROADMAP.md)).
+**Not covered yet:** reminders that a review date has come, titles in a notice, notices about roles that come from groups, direct messages to a person in a chat system, and different connections per space (see the [roadmap](../../ROADMAP.md)).
 
 ## Audit log and monitoring
 

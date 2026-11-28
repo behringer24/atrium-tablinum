@@ -23,11 +23,16 @@ The first step is small on purpose: a few events, two ways to deliver them (a we
 | `draft_returned` | a curator returns a draft with a note | its author (the note is not part of the notice) |
 | `item_received` | somebody sends an entry or skill to a personal space (see [sharing](../sharing.md)) | the owner of that space |
 | `health_changed` | a check of `admin_health` goes from ok to failing or back | the instance admins |
+| `member_changed` | a person is added to a team space, their role in it changes or they are removed (`space_add_member`, `space_remove_member`, the first members of a new space) | that person, never the other members or the admins of the space |
+| `instance_admin_changed` | the instance admin right is granted or revoked (`admin_instance_admins`, offboarding) | the person, and the other instance admins |
 
 - **Nobody is told of their own action.** The person who caused an event is left out.
 - **Locked and service accounts get nothing.**
 - **Roles are looked up when the event is routed**, with the same code as every other right (`authz`), so groups, inherited roles and instance admins are respected.
 - **Approvals in a personal space are not announced** to the sender: they have no access to the copy.
+- **A change of rights is told to the person it is about**, not to the space: the other members have no business with somebody's role. The one exception is the instance admin right, which is the right to administer everything; the other instance admins are told too, so that nobody learns by chance that it changed hands.
+- **Only entries of people are announced.** An entry of a group, the roles that come from a group, from the default role of a space or from a space above change the effective role of many people at once and are not worked out one by one. A mail names the role of the person's own entry.
+- **Announced after the change, not inside it.** Unlike a draft, a change of rights is made by a store that does not share a transaction with the event. The event is written right after the change; if that fails the change stays and the failure is logged. The audit log remains the complete record.
 - Not in this step: reminders that a review date has come, a feed of every change for other systems, and anything about logins or sessions.
 
 ## Connections
@@ -78,7 +83,8 @@ A connection without a choice sends nothing.
 
 ### E-mail
 
-- **Recipients come from roles, not from a list**, as in the table above. The address is the one the person logged in with. A mail has an HTML part (tables and inline styles, light colours of Atrium, no images and no scripts, with everything a person wrote escaped) and a plain-text part. Each kind of notice has a badge and an accent colour (review needed, approved, returned for revision, received, system health), and each mail ends with a suggested question for the assistant and the reason the person is told.
+- **Recipients come from roles, not from a list**, as in the table above. The address is the one the person logged in with. A mail has an HTML part (tables and inline styles, light colours of Atrium, no images and no scripts, with everything a person wrote escaped) and a plain-text part. Each kind of notice has a badge and an accent colour (review needed, approved, returned for revision, received, system health, access change, admin rights), and each mail ends with a suggested question for the assistant and the reason the person is told.
+- **Mails about rights look different on purpose.** A change of roles or of the instance admin right is about who may do what, not about content, and it is the kind of notice that must not be mistaken for a review reminder. The mail opens with a solid band in its own colour (violet for a role in a space, crimson for the admin right) that says "about access, not about content", then the role before and after as two chips ("Reader -> Admin", "No admin right -> Instance admin"), a sentence on what the role allows, who changed it and when, and a line for the case that it was not expected (ask an admin of the space, or the audit log for the admin right). The subject begins with "Access change" or "Admin rights". A web hook says only that a membership or the admin rights changed and names nobody. The mail does not tell people to reconnect their assistant: a role is checked on every call, and an assistant that still shows an older tool list can reload the tools of the connector and start a new chat.
 - **Instant or digest.** An instant notice waits one minute for more of its kind and goes out as one message. A digest goes out once a day at `digest_at` (UTC, default 08:00). Everything due for one person goes into one mail.
 - **What a mail names.** A heading ("3 drafts wait for review"), the space and for each entry (up to 20, then "and n more") the title, the type (a knowledge type or skill), the author, who submitted, approved, returned or sent it, and the note of a decision. The subject carries the title when the mail is about one entry. Titles and notes are shortened, and header values are cleaned of line breaks. A mail about `health_changed` adds a status card with the last result of every check of the health watcher (a bar for how many are ok, then each check with its state and the first line of its detail or error), which is only sent to instance admins.
 
@@ -91,7 +97,7 @@ Two tables are written by the changes and read by the delivery task:
 
 The job queue in `jobs` is not used: it has no time of the next attempt and no way to merge rows.
 
-- **Emit.** `notify.Emit` writes the event inside the transaction of the change, next to the audit record, and writes nothing while notifications are off. An error rolls the change back, like the audit record.
+- **Emit.** `notify.Emit` writes the event inside the transaction of the change, next to the audit record, and writes nothing while notifications are off. An error rolls the change back, like the audit record. Changes of rights are the exception (see above).
 - **Route.** A periodic task (every 10 seconds) turns new events into deliveries through a `Router`. The built-in router gives each connection that is on the events chosen for it. A new event is merged (`count + 1`) into a delivery of the same connection, kind, space, recipient and detail that has not been sent yet.
 - **Send.** The same task claims due deliveries (`FOR UPDATE SKIP LOCKED`, a lease of five minutes so that a crash leaves them to be claimed again), sends them and marks them. Retries wait 30 seconds, 2 minutes, 10 minutes, 1 hour and 6 hours; after six tries a delivery is `failed`. `429` is honoured with its `Retry-After`. `404`, `410`, other `4xx` and `3xx` answers are not retried: the address was probably revoked. A web hook gets at most 20 calls per connection and run, so that a slow target cannot hold up the others.
 - **Clean up.** Sent and failed deliveries and routed events are deleted after 30 days.
@@ -111,7 +117,7 @@ The `Router` is a small interface: it takes an event and returns the deliveries 
 ## Where the code is
 
 - `internal/notify`: events, the two tables, settings, the router and the delivery task, the web hook and SMTP senders, the health watcher.
-- Emitting: the write paths of `internal/docs` (store, update, move, restore, review, send), `internal/skills` (save, review, send) and `internal/share`.
+- Emitting: the member and admin tools of `internal/mcp` (`notify_rights.go`), the write paths of `internal/docs` (store, update, move, restore, review, send), `internal/skills` (save, review, send) and `internal/share`.
 - `internal/config/notifications.go`: the section and its validation; `internal/edition`: how many connections the edition uses.
 - `internal/mcp/tools_notify.go`: `admin_notifications`.
 - `cmd/server/main.go`: wiring, the periodic tasks `notifications` and `health_watch`, the health check.

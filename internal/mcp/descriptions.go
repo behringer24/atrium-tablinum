@@ -219,7 +219,7 @@ var defaultDescriptions = map[string]string{
 		`a value of -1 removes the override so that it inherits again. A user or space value wins over the default of its kind, which wins over config.yaml. ` +
 		`ONLY on explicit instruction; tell the user the new values and call set with confirm=true only after their confirmation.`,
 
-	"admin_notifications": `Shows and sets who is told when something waits (instance admin): a draft for review, an approval or return, something sent to a personal space, a failing health check. ` +
+	"admin_notifications": `Shows and sets who is told when something waits (instance admin): a draft for review, an approval or return, something sent to a personal space, a failing health check, a changed role in a space, a granted or revoked instance admin right. ` +
 		`Notices go through the connections in config.yaml (a web hook for Slack or another receiver, SMTP for mail); this tool never shows an address and cannot create or change a connection. ` +
 		`A web hook says only that something waits and where to look, never what it is; a mail also names title, type, author and who caused it. A mail goes to the people the event names by their role: the curators of the space, the author, the owner of the personal space, the instance admins. ` +
 		`action=get shows the connections, what goes through each, what was sent and given up, and the events. action=set chooses for one connection (connection) the events, whether it is on (enabled), mode instant or digest (digest_at, UTC) and, for a web hook, whether a message names the space (space_names); ` +

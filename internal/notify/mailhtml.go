@@ -69,15 +69,25 @@ var htmlMail = template.Must(template.New("mail").Parse(`<!doctype html>
 <td align="right" style="font-size:13px;color:#c8d2e4;">{{.Instance}}</td></tr></table></td></tr>
 <tr><td style="background:#ffffff;border-radius:0 0 10px 10px;border:1px solid #dde2ea;border-top:0;">
 {{range $i, $sec := .Sections}}{{if $i}}<div style="border-top:1px solid #e6e9ef;margin:0 24px;"></div>{{end}}
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:24px 24px 8px 24px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">{{if .Rights}}<tr><td style="background:{{.Accent}};padding:22px 24px 20px 24px;">
+<div style="font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:#ffffff;">{{.Badge}}&nbsp; &middot; &nbsp;about access, not about content</div>
+<div style="font-size:23px;line-height:1.3;font-weight:700;color:#ffffff;margin-top:9px;">{{.Heading}}</div>
+{{if .Space}}<div style="font-size:14px;color:#ffffff;margin-top:6px;">Space &middot; <b>{{.Space}}</b></div>{{end}}
+</td></tr>
+{{with .Rights}}{{if or .From .To}}<tr><td style="padding:20px 24px 0 24px;">
+{{if .From}}<span style="display:inline-block;border:1px solid #c9ced8;color:#5b6472;border-radius:6px;padding:5px 12px;font-size:14px;font-weight:600;">{{.From}}</span>{{end}}{{if and .From .To}}<span style="font-size:18px;color:#5b6472;">&nbsp;&rarr;&nbsp;</span>{{end}}{{if .To}}<span style="display:inline-block;background:{{$sec.Accent}};color:#ffffff;border-radius:6px;padding:5px 12px;font-size:14px;font-weight:700;">{{.To}}</span>{{end}}
+</td></tr>{{end}}
+<tr><td style="padding:12px 24px 4px 24px;font-size:14px;line-height:1.5;color:#1c1c1c;">{{.Meaning}}</td></tr>{{end}}
+{{else}}<tr><td style="padding:24px 24px 8px 24px;">
 <span style="display:inline-block;background:{{.Accent}};color:#ffffff;border-radius:999px;padding:3px 11px;font-size:11px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;">{{.Badge}}</span>
 <div style="font-size:21px;line-height:1.3;font-weight:600;color:#1b3358;margin-top:10px;">{{.Heading}}</div>
 {{if .Space}}<div style="font-size:14px;color:#5b6472;margin-top:4px;">Space &middot; <b style="color:#1c1c1c;">{{.Space}}</b></div>{{end}}
-</td></tr>
+</td></tr>{{end}}
 {{range .Items}}<tr><td style="padding:8px 24px 0 24px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f7f9;border-left:4px solid {{$sec.Accent}};border-radius:6px;"><tr><td style="padding:12px 14px;">
-<div style="font-size:16px;line-height:1.35;font-weight:600;color:#1c1c1c;">{{.Title}}</div>
-<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:8px;font-size:13px;line-height:1.5;">
+{{if .Title}}<div style="font-size:16px;line-height:1.35;font-weight:600;color:#1c1c1c;">{{.Title}}</div>{{end}}
+<table role="presentation" cellpadding="0" cellspacing="0" style="{{if .Title}}margin-top:8px;{{end}}font-size:13px;line-height:1.5;">
+{{if and .Person (not .Self)}}<tr><td style="color:#7a8494;padding-right:12px;">Person</td><td style="color:#1c1c1c;"><b>{{.Person}}</b></td></tr>{{end}}
 {{if .Type}}<tr><td style="color:#7a8494;padding-right:12px;">Type</td><td style="color:#1c1c1c;">{{.Type}}</td></tr>{{end}}
 {{if .Author}}<tr><td style="color:#7a8494;padding-right:12px;">Author</td><td style="color:#1c1c1c;">{{.Author}}</td></tr>{{end}}
 {{if .ActorName}}<tr><td style="color:#7a8494;padding-right:12px;">{{.ActorLabel}}</td><td style="color:#1c1c1c;">{{.ActorName}}</td></tr>{{end}}
@@ -86,6 +96,7 @@ var htmlMail = template.Must(template.New("mail").Parse(`<!doctype html>
 {{if .Note}}<div style="margin-top:10px;padding:8px 10px;background:#ffffff;border:1px solid #e1e5ec;border-radius:6px;font-size:13px;line-height:1.5;color:#1c1c1c;"><span style="color:#7a8494;">Note</span><br>{{.Note}}</div>{{end}}
 </td></tr></table></td></tr>{{end}}
 {{if .More}}<tr><td style="padding:10px 24px 0 24px;font-size:13px;color:#5b6472;">and {{.More}} more</td></tr>{{end}}
+{{with .Rights}}{{if .Warn}}<tr><td style="padding:14px 24px 0 24px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px dashed #c9ced8;border-radius:8px;"><tr><td style="padding:10px 14px;font-size:13px;line-height:1.5;color:#5b6472;">{{.Warn}}</td></tr></table></td></tr>{{end}}{{end}}
 {{if .Prompt}}<tr><td style="padding:16px 24px 24px 24px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff8e6;border:1px solid #f1dc9f;border-radius:8px;"><tr><td style="padding:11px 14px;font-size:13px;color:#5b6472;">Ask your assistant<div style="font-size:15px;color:#1b3358;font-weight:600;margin-top:3px;">&ldquo;{{.Prompt}}&rdquo;</div></td></tr></table>
 </td></tr>{{else}}<tr><td style="padding-bottom:16px;"></td></tr>{{end}}

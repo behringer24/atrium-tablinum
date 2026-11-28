@@ -17,9 +17,11 @@ Order: first summarising (self-contained, rule decided), then review reminders t
 
 ### Notifications
 
-A first step is built, off by default: a few events (draft waiting, approved, returned, item received, health changed), delivered by web hook (Slack and a signed generic form) and by e-mail to the people their role names, instantly or as a daily digest ([design](docs/design/notifications.md), [guide](docs/user/05-instance-admin.md#notifications)).
+A first step is built, off by default: a few events (draft waiting, approved, returned, item received, health changed, a changed role in a space, a granted or revoked instance admin right), delivered by web hook (Slack and a signed generic form) and by e-mail to the people their role names, instantly or as a daily digest ([design](docs/design/notifications.md), [guide](docs/user/05-instance-admin.md#notifications)).
 
 - **Still open:** a notice when a review date has come, and further refinements. Notifications must not carry metadata to people who may not see the entry.
+- **Rights, remainder:** only a person's own entry in a space is announced. Roles that come from a group, the default role of a space or a space above change many people at once and are not worked out one by one; a notice for the members of a group is a possible next step. Whether the space admins should be told too, and a setting per space, belong with the rules per space that are not part of this edition.
+- **Further channels:** Teams and Mattermost already work through the `webhook` form and their own automation. A Telegram bot would need its own connection type (the token is part of the address) and, for personal messages, a start link and an endpoint for the answers of Telegram; build it when a customer asks.
 
 ### Sending to a colleague, follow-ups
 
@@ -36,7 +38,7 @@ Community (this repository, up to 8 active accounts) and Pro are built from one 
 
 ### Tool list after a change of rights (open gap)
 
-Clients read the tool list once per connection and do not reliably refresh it. A user who becomes curator or space admin may therefore keep seeing the compact form of the curator and space admin tools until the connector is reconnected. Only the listed tools and their descriptions are stale: rights are checked on every call. Atrium marks its answers as not cacheable (`ttlMs: 0`, scope `private`) and sends no `notifications/tools/list_changed`. In a measurement with Claude Code 2.1.321 no refresh followed a change of rights within five minutes; one reload came after exactly six minutes, for a reason not yet established. Unsolved. Options: send list-changed notifications over `subscriptions/listen` (needs a long-lived server and a registry of open streams per user instead of one server per request), after finding out which clients act on them.
+Clients read the tool list once per connection and do not reliably refresh it. A user who becomes curator or space admin may therefore keep seeing the compact form of the curator and space admin tools until the tools are reloaded. Claude and ChatGPT both have a function to reload the tools of a connector without reconnecting; a new chat is needed afterwards. That is a way round by hand, not a solution. Only the listed tools and their descriptions are stale: rights are checked on every call. Atrium marks its answers as not cacheable (`ttlMs: 0`, scope `private`) and sends no `notifications/tools/list_changed`. In a measurement with Claude Code 2.1.321 no refresh followed a change of rights within five minutes; one reload came after exactly six minutes, for a reason not yet established. Unsolved. Options: send list-changed notifications over `subscriptions/listen` (needs a long-lived server and a registry of open streams per user instead of one server per request), after finding out which clients act on them.
 
 ### Documentation and operations
 

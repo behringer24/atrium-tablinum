@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/behringer24/atrium-tablinum/internal/authz"
@@ -115,5 +116,64 @@ func TestAdminNotificationsChoosesAndTests(t *testing.T) {
 	}
 	if len(mails) != 1 || mails[0] != "boss@x.de" {
 		t.Errorf("mails: %v", mails)
+	}
+}
+
+func TestRightsToolsTellThePersonWhoseRoleChanged(t *testing.T) {
+	e := setup(t, 0)
+	e.team(t, "support", "Support", false, map[string]authz.Role{"sa@x.de": authz.Admin})
+	var mu sync.Mutex
+	got := map[string][]string{}
+	e.srv.Notify = notify.New(e.srv.Pool, e.srv.Users, e.srv.Checker, e.srv.Spaces, notify.Options{
+		Enabled: true, Instance: "Atrium", MaxMail: 1,
+		Connections: []notify.Connection{{Name: "mail", Type: "smtp", Host: "mail.test", Port: 587, TLS: "starttls", From: "atrium@x.de"}},
+		Mailer: func(_ context.Context, _ notify.Connection, to string, msg []byte) error {
+			mu.Lock()
+			defer mu.Unlock()
+			got[to] = append(got[to], string(msg))
+			return nil
+		},
+	})
+	on, events := true, []string{"member_changed", "instance_admin_changed"}
+	if _, _, err := e.srv.Notify.SetSetting(e.ctx, "mail", notify.Patch{Enabled: &on, Events: &events}, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	boss := e.session(t, "boss@x.de")
+	sa := e.session(t, "sa@x.de")
+	_ = e.session(t, "newbie@x.de")
+	run := func() {
+		t.Helper()
+		if err := e.srv.Notify.Run(e.ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.srv.Pool.Exec(e.ctx, `UPDATE notification_deliveries SET send_after = now() WHERE status = 'pending'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.srv.Notify.Run(e.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Added, then the same role again (nothing changed, nothing is said), then a new role, then removed.
+	e.mustCall(t, sa, "space_add_member", map[string]any{"space": "support", "user_email": "newbie@x.de", "role": "reader"})
+	e.mustCall(t, sa, "space_add_member", map[string]any{"space": "support", "user_email": "newbie@x.de", "role": "reader"})
+	run()
+	if n := len(got["newbie@x.de"]); n != 1 || !strings.Contains(got["newbie@x.de"][0], "Access change") {
+		t.Fatalf("one mail about being added, none for the repeat: %v", got)
+	}
+	got = map[string][]string{}
+	e.mustCall(t, sa, "space_add_member", map[string]any{"space": "support", "user_email": "newbie@x.de", "role": "curator"})
+	e.mustCall(t, sa, "space_remove_member", map[string]any{"space": "support", "user_email": "newbie@x.de", "confirm": true})
+	run()
+	if len(got) != 1 || len(got["newbie@x.de"]) != 1 {
+		t.Fatalf("only the person is told, in one mail: %v", got)
+	}
+	got = map[string][]string{}
+
+	// The instance admin right: the person is told; the admin who did it is not.
+	e.mustCall(t, boss, "admin_instance_admins", map[string]any{"action": "grant", "user_email": "newbie@x.de", "confirm": true})
+	run()
+	if len(got) != 1 || len(got["newbie@x.de"]) != 1 || !strings.Contains(got["newbie@x.de"][0], "Admin rights") {
+		t.Fatalf("the new instance admin is told, the one who acted is not: %v", got)
 	}
 }

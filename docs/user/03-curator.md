@@ -32,7 +32,7 @@ A **curator** keeps the quality of a space. Curators review what authors submit,
 | Manage members | no, space admins do |
 | Read the audit log | no, instance admins do |
 
-The curator tools are in everybody's tool list, in a short form for those who are no curator yet, so you find them right away after you were made curator (a client that keeps an older list may need a reconnect, see the FAQ). Every call is checked per space; without the role it is refused. If your instance admin switched notifications on, you are told by mail or in a chat channel that drafts wait; either way you find work by asking for the review queue.
+The curator tools are in everybody's tool list, in a short form for those who are no curator yet, so you find them right away after you were made curator (a client that keeps an older list needs its tools reloaded, see the FAQ). Every call is checked per space; without the role it is refused. If your instance admin switched notifications on, you are told by mail or in a chat channel that drafts wait; either way you find work by asking for the review queue.
 
 ## Reviewing knowledge
 
@@ -202,7 +202,7 @@ Only a **space admin or instance admin** can lift a block (`unblock_skill`), and
 
 ## FAQ
 
-**I was just made curator, but my assistant refuses to review.** The tool is there, but your assistant may still hold the short form or an older list from before. Open a new chat; if that does not help, disconnect and connect the Atrium connector again in your assistant's settings, or restart the app. Then ask *"What can I review?"*. Until then the call is refused, because the role is checked on every call.
+**I was just made curator, but my assistant refuses to review.** The tool is there, but your assistant may still hold the short form or an older list from before. Reload the tools of the Atrium connector in your assistant's settings (Claude and ChatGPT both have a function for it; you do not need to reconnect) and open a new chat; if that does not help, restart the app. Then ask *"What can I review?"*. Until then the call is refused, because the role is checked on every call.
 
 **Do I have to approve everything?** No. Reject or return with a note. A short, helpful note is part of the job.
 
