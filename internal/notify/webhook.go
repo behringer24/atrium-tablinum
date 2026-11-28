@@ -56,7 +56,7 @@ func newHTTPClient(allowPrivate bool) *http.Client {
 	}
 }
 
-// webhookBody is what a webhook connection posts. It carries no title and no text of an entry.
+// webhookBody is what a webhook connection posts. It carries no title, no text and no person: its readers are a channel.
 type webhookBody struct {
 	ID        string `json:"id"` // the delivery id; a receiver drops one it has seen
 	Type      string `json:"type"`

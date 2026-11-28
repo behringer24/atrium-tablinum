@@ -2,8 +2,9 @@
 // an event in its own transaction (Emit); a periodic task routes the events to the connections an instance
 // admin switched on, collects what is to be sent in an outbox and delivers it with retries.
 //
-// A notice points to what waits and carries no content: no title, no text, no note. The connections
-// (addresses, secrets) come from config.yaml; nothing here can create or change one.
+// A web hook points to what waits and carries no title, no text and no person. A mail goes to one person who
+// may see what it names and lists title, type, author, actor and the note of a decision, never the text of an
+// entry. The connections (addresses, secrets) come from config.yaml; nothing here can create or change one.
 package notify
 
 import (
@@ -137,6 +138,7 @@ type Service struct {
 	mu          sync.Mutex
 	lastCleanup time.Time
 	health      map[string]bool // check name -> ok, for WatchHealth
+	status      []CheckResult   // the last result of every check, in order, for the status card of a mail
 }
 
 // New builds the service. It never fails: a connection that cannot be used is reported, not fatal.

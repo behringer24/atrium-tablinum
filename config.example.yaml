@@ -171,7 +171,7 @@ sharing:
 notifications:
   # true: tell people that something waits for them: curators that a draft waits for review, authors
   # that it was approved or returned, the owner of a personal space that something was sent to it,
-  # instance admins that a health check changed. A notice names no title and no text. Off by default.
+  # instance admins that a health check changed. A mail names title, type, author and who caused it (never the text of an entry); a web hook names neither. Off by default.
   # What goes through which connection is chosen afterwards by an instance admin with the tool
   # admin_notifications, without a restart. docs/user/05-instance-admin.md, docs/design/notifications.md.
   enabled: false

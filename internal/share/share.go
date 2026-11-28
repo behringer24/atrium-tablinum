@@ -115,9 +115,9 @@ SELECT
 }
 
 // Notice tells the owner of the personal space that something was sent to it (notifications). The event
-// names no sender and nothing of the item.
-func Notice(ctx context.Context, o Options, tx pgx.Tx, sender uuid.UUID, kind string, to Recipient) error {
-	return notify.Emit(ctx, o.Notify, tx, notify.Event{Kind: notify.ItemReceived, SpaceID: &to.SpaceID, SubjectKind: kind,
+// names the sender and the copy by id, never by title.
+func Notice(ctx context.Context, o Options, tx pgx.Tx, sender uuid.UUID, kind string, subject uuid.UUID, to Recipient) error {
+	return notify.Emit(ctx, o.Notify, tx, notify.Event{Kind: notify.ItemReceived, SpaceID: &to.SpaceID, SubjectID: &subject, SubjectKind: kind,
 		ActorID: &sender, RecipientID: &to.UserID})
 }
 

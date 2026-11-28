@@ -1,0 +1,56 @@
+package notify
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestMailPreview writes sample mails as HTML files into the folder named by ATRIUM_MAIL_PREVIEW, to look at
+// them in a browser while the template is worked on. It checks the template renders without a database.
+func TestMailPreview(t *testing.T) {
+	s := &Service{opt: Options{Instance: "Atrium Behringer"}, now: func() time.Time { return time.Date(2026, 11, 28, 16, 0, 0, 0, time.UTC) }}
+	at := time.Date(2026, 11, 28, 13, 59, 2, 0, time.UTC)
+	waiting := section{Badge: "Review needed", Accent: "#b7791f", Heading: "3 drafts wait for review.", Space: "Test Bereich",
+		Prompt: "Which drafts are waiting for review in Test Bereich?", Reason: "You are told because you can review drafts in this space.",
+		Items: []mailItem{
+			{item: item{Title: "Arbeitsplatzbeleuchtung", Type: "Documentation", Author: "Andreas Behringer (sk.behringer@gmail.com)", Actor: "x", When: at}, Age: "2 h ago", Date: "28 Nov 2026, 13:59 UTC"},
+			{item: item{Title: "Musterinventar <script>alert(1)</script>", Type: "Skill", Author: "Anna Example (anna@example.org)", When: at}, Age: "2 h ago", Date: "28 Nov 2026, 13:59 UTC"},
+			{item: item{Title: "Besprechungsraum Lüftung", Type: "Rule", Author: "Anna Example (anna@example.org)", When: at}, Age: "2 h ago", Date: "28 Nov 2026, 13:59 UTC"},
+		}}
+	returned := section{Badge: "Returned for revision", Accent: "#c2410c", Heading: "1 of your drafts was returned to you with a note.", Space: "Test Bereich",
+		Prompt: "What happened to my drafts?", Reason: "You are told because you wrote the draft.",
+		Items: []mailItem{{item: item{Title: "Dokumentenablage", Type: "Documentation", Author: "Anna Example (anna@example.org)", Note: "Please add the source of the figures and split the second paragraph.", When: at},
+			ActorLabel: "Returned by", ActorName: "Andreas Behringer (andreas@example.org)", Age: "just now", Date: "28 Nov 2026, 13:59 UTC"}}}
+	health := section{Badge: "System health", Accent: "#c62828", Heading: "The health check embedder is failing. Ask your assistant for the system health.",
+		Prompt: "Show me the system health.", Reason: "You are told because you are an instance admin."}
+	card := &statusCard{OK: 5, Total: 6, Percent: 83, Failing: true, Rows: []CheckResult{
+		{Name: "database", OK: true}, {Name: "embedder", OK: false, Detail: "dial tcp 10.0.0.5:8080: connect: connection refused"},
+		{Name: "embeddings", OK: true, Detail: "all 729 sections embedded with BAAI/bge-m3"}, {Name: "edition", OK: true, Detail: "pro edition, licence valid"},
+		{Name: "notifications", OK: true, Detail: "1 of 1 connections on, 0 notices waiting"}, {Name: "tls_certificate", OK: true}}}
+	cases := map[string]struct {
+		secs []section
+		card *statusCard
+	}{
+		"waiting":  {[]section{waiting}, nil},
+		"returned": {[]section{returned}, nil},
+		"health":   {[]section{health}, card},
+		"combined": {[]section{waiting, returned}, nil},
+	}
+	dir := os.Getenv("ATRIUM_MAIL_PREVIEW")
+	for name, c := range cases {
+		text, html := s.mailBodies(c.secs, c.card, "Atrium")
+		if html == "" || !strings.Contains(html, c.secs[0].Heading) {
+			t.Errorf("%s: the HTML part is missing or lacks the heading", name)
+		}
+		if strings.Contains(html, "<script>") || strings.Contains(html, "ZgotmplZ") {
+			t.Errorf("%s: a title is not escaped or a colour was refused: %s", name, html)
+		}
+		if dir != "" {
+			_ = os.WriteFile(filepath.Join(dir, name+".html"), []byte(html), 0o644)
+			_ = os.WriteFile(filepath.Join(dir, name+".txt"), []byte(text), 0o644)
+		}
+	}
+}

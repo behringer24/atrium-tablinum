@@ -25,6 +25,8 @@ const (
 	batchSize     = 100
 	perConnection = 20
 	retention     = 30 * 24 * time.Hour
+	// maxItems is how many events a delivery remembers by id; a mail lists that many and counts the rest.
+	maxItems = 20
 )
 
 var backoff = []time.Duration{30 * time.Second, 2 * time.Minute, 10 * time.Minute, time.Hour, 6 * time.Hour}
@@ -125,19 +127,20 @@ func addDelivery(ctx context.Context, tx pgx.Tx, e eventRow, p Planned) error {
 	if e.ev.SpaceID != nil {
 		space = *e.ev.SpaceID
 	}
-	tag, err := tx.Exec(ctx, `UPDATE notification_deliveries SET count = count + 1
+	tag, err := tx.Exec(ctx, `UPDATE notification_deliveries SET count = count + 1,
+		event_ids = CASE WHEN cardinality(event_ids) < $6 THEN event_ids || $7::uuid ELSE event_ids END
 		WHERE status = 'pending' AND connection = $1 AND kind = $2 AND space_id = $3 AND recipient_id = $4 AND detail = $5
 		  AND send_after > now()`,
-		p.Connection, string(e.ev.Kind), space, p.Recipient, e.ev.Detail)
+		p.Connection, string(e.ev.Kind), space, p.Recipient, e.ev.Detail, maxItems, e.id)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() > 0 {
 		return nil
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO notification_deliveries (connection, kind, space_id, recipient_id, detail, send_after)
-		VALUES ($1, $2, $3, $4, $5, $6)`,
-		p.Connection, string(e.ev.Kind), space, p.Recipient, e.ev.Detail, p.SendAfter)
+	_, err = tx.Exec(ctx, `INSERT INTO notification_deliveries (connection, kind, space_id, recipient_id, detail, send_after, event_ids)
+		VALUES ($1, $2, $3, $4, $5, $6, ARRAY[$7]::uuid[])`,
+		p.Connection, string(e.ev.Kind), space, p.Recipient, e.ev.Detail, p.SendAfter, e.id)
 	return err
 }
 
@@ -150,6 +153,8 @@ type delivery struct {
 	detail     string
 	count      int
 	attempts   int
+	// events are the events merged into the delivery, up to maxItems; a mail names what they are about.
+	events []uuid.UUID
 }
 
 // send claims what is due and sends it.
@@ -157,7 +162,7 @@ func (s *Service) send(ctx context.Context) error {
 	rows, err := s.pool.Query(ctx, `UPDATE notification_deliveries SET status = 'sending', attempts = attempts + 1, send_after = now() + $1::interval
 		WHERE id IN (SELECT id FROM notification_deliveries WHERE status IN ('pending', 'sending') AND send_after <= now()
 		             ORDER BY send_after LIMIT $2 FOR UPDATE SKIP LOCKED)
-		RETURNING id, connection, kind, space_id, recipient_id, detail, count, attempts`,
+		RETURNING id, connection, kind, space_id, recipient_id, detail, count, attempts, event_ids`,
 		fmt.Sprintf("%d seconds", int(leaseTime.Seconds())), batchSize)
 	if err != nil {
 		return err
@@ -166,7 +171,7 @@ func (s *Service) send(ctx context.Context) error {
 	for rows.Next() {
 		var d delivery
 		var kind string
-		if err := rows.Scan(&d.id, &d.connection, &kind, &d.space, &d.recipient, &d.detail, &d.count, &d.attempts); err != nil {
+		if err := rows.Scan(&d.id, &d.connection, &kind, &d.space, &d.recipient, &d.detail, &d.count, &d.attempts, &d.events); err != nil {
 			rows.Close()
 			return err
 		}
