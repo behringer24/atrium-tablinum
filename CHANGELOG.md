@@ -4,8 +4,13 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-11-28
+
+A patch release for the notifications: a daily report that was missing, and fewer mails for instance admins.
+
 ### Upgrade notes
-- **One database migration, forward only.** 00021 adds four columns to the choices of the instance admin (`notification_settings`). The daily report is off until an instance admin switches it on for a mail connection; nothing changes before.
+- **One database migration, forward only.** 00021 adds four columns to the choices of the instance admin (`notification_settings`). The daily report is off until an instance admin switches it on for a mail connection (`admin_notifications set` with `report=true`; *"Send me the daily report through the connection mail."* shows what it looks like first). Nothing else changes before.
+- **Instance admins get fewer mails about waiting drafts.** Without any setting, an instance admin is now told of a waiting draft only when the space has no admin of its own (all of them then), no longer of every draft of every space. Spaces with an admin of their own tell that admin and the curators. Tell your instance admins, and name an admin in spaces where only the instance admins reviewed so far.
 
 ### Changed
 - **Instance admins are told of a waiting draft only when the space has no admin of its own.** Before, every instance admin got the mail "a draft waits" for every space, because an instance admin is admin of every space without having been made one. Now the curators and admins who have an entry in the space are told (also through a group or a space above), and **all** instance admins only if the space has no active admin of its own, which also reminds them to name one. An instance admin who is curator or admin of a space by an entry of their own is told like any curator. Health and changes of the admin right still go to every instance admin.
