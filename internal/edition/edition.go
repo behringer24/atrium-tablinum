@@ -69,6 +69,15 @@ func NotificationLimits(r Running) (webhooks, mail int) {
 	return CommunityMaxWebhooks, CommunityMaxMail
 }
 
+// PersonalChoices says whether the edition lets people choose what they are told. It is asked of an edition that has
+// the optional method PersonalChoices() bool, next to NotificationLimits; the Community edition has none.
+func PersonalChoices(r Running) bool {
+	if p, ok := r.(interface{ PersonalChoices() bool }); ok {
+		return p.PersonalChoices()
+	}
+	return false
+}
+
 // Prober is optionally implemented by an edition to say more in admin_health than its name.
 type Prober interface {
 	Probe(ctx context.Context) (detail string, err error)

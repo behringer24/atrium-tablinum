@@ -44,8 +44,10 @@ type notificationsOut struct {
 	Message     string             `json:"message,omitempty"`
 	Connections []notificationConn `json:"connections"`
 	// NotUsed names connections that are in config.yaml but not used by this edition.
-	NotUsed []string          `json:"not_used,omitempty"`
-	Events  []notify.KindInfo `json:"events,omitempty"`
+	NotUsed []string `json:"not_used,omitempty"`
+	// PeopleWithChoices counts the people who switched something off for themselves, never who.
+	PeopleWithChoices int               `json:"people_with_choices,omitempty"`
+	Events            []notify.KindInfo `json:"events,omitempty"`
 }
 
 func (s *Server) adminNotifications(ctx context.Context, c *call, in notificationsIn) (notificationsOut, error) {
@@ -78,6 +80,7 @@ func (s *Server) notificationsGet(ctx context.Context, msg string) (notification
 	}
 	active, ignored := s.Notify.Connections()
 	out := notificationsOut{Message: msg, Connections: []notificationConn{}, NotUsed: ignored, Events: notify.Kinds}
+	out.PeopleWithChoices, _ = s.Notify.ChoiceStats(ctx)
 	for _, c := range active {
 		st, ss := settings[c.Name], stats[c.Name]
 		state := "off"

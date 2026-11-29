@@ -153,8 +153,34 @@ func (s *Service) recipientsOf(ctx context.Context, ev RoutedEvent) ([]uuid.UUID
 				fallback = append(fallback, u)
 			}
 		}
+		// What the people chose for themselves comes before the fallback: somebody who switched the space off is
+		// not told, and so does not count as the admin who sees the draft.
+		cs, err := s.choicesOf(ctx, userIDs(append(append([]users.User{}, cands...), fallback...)))
+		if err != nil {
+			return nil, err
+		}
+		keep := func(in []users.User) []users.User {
+			var out []users.User
+			for _, u := range in {
+				if !cs.off(u.ID, DraftWaiting, &space) {
+					out = append(out, u)
+				}
+			}
+			return out
+		}
+		told := keep(cands)
+		if explicitAdmin {
+			// An admin of the space by entry exists; it counts only if that admin is told.
+			explicitAdmin = false
+			for _, u := range told {
+				if r, err := ev.people.explicitRoles(ctx, s, u); err == nil && r.Can(space, authz.Admin) && u.Email != "" {
+					explicitAdmin = true
+				}
+			}
+		}
+		cands = told
 		if !explicitAdmin {
-			cands = append(cands, fallback...)
+			cands = append(cands, keep(fallback)...)
 		}
 	}
 	var out []uuid.UUID
@@ -169,13 +195,55 @@ func (s *Service) recipientsOf(ctx context.Context, ev RoutedEvent) ([]uuid.UUID
 		}
 		out = append(out, u.ID)
 	}
+	// What the people chose for themselves. A waiting draft was settled above, with the fallback.
+	if ev.Event.Kind != DraftWaiting && ev.Event.Kind != InstanceAdminChanged && len(out) > 0 {
+		cs, err := s.choicesOf(ctx, out)
+		if err != nil {
+			return nil, err
+		}
+		kept := out[:0]
+		for _, id := range out {
+			if !cs.off(id, ev.Event.Kind, ev.Event.SpaceID) {
+				kept = append(kept, id)
+			}
+		}
+		out = kept
+	}
 	return out, nil
+}
+
+func userIDs(us []users.User) []uuid.UUID {
+	out := make([]uuid.UUID, 0, len(us))
+	for _, u := range us {
+		out = append(out, u.ID)
+	}
+	return out
+}
+
+// explicitRoles is rolesOf without the role of admin in every space of an instance admin; cached for the run.
+func (p *people) explicitRoles(ctx context.Context, s *Service, u users.User) (authz.Roles, error) {
+	if !u.InstanceAdmin {
+		return p.rolesOf(ctx, s, u)
+	}
+	if p.explicit == nil {
+		p.explicit = map[uuid.UUID]authz.Roles{}
+	}
+	if r, ok := p.explicit[u.ID]; ok {
+		return r, nil
+	}
+	r, err := s.checker.ExplicitRoles(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	p.explicit[u.ID] = r
+	return r, nil
 }
 
 // people caches the accounts and their roles for one run of the routing.
 type people struct {
-	all   []users.User
-	roles map[uuid.UUID]authz.Roles
+	all      []users.User
+	roles    map[uuid.UUID]authz.Roles
+	explicit map[uuid.UUID]authz.Roles
 }
 
 func (p *people) rolesOf(ctx context.Context, s *Service, u users.User) (authz.Roles, error) {

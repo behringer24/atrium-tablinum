@@ -14,6 +14,7 @@ The Pro edition is the official image. Until a licence is installed it behaves e
 - [Guided offboarding](#guided-offboarding)
 - [Separating content from operations](#separating-content-from-operations)
 - [Spaces below other spaces](#spaces-below-other-spaces)
+- [Choosing what you are told](#choosing-what-you-are-told)
 - [FAQ](#faq)
 
 ## The licence
@@ -22,7 +23,7 @@ A licence is one line of text that starts with `atrium-license-v1.`. You receive
 
 - **It is checked on your server, offline.** Atrium never calls anybody to check it, and nothing about your instance is sent anywhere.
 - **It belongs to your instance.** It is issued for the host of your `instance.base_url`, so tell us the address you run under. A licence installed on an instance with another address is refused.
-- **It lists what it switches on:** the number of users (`users`; 0 means unlimited) and features such as `offboarding`, `content_separation`, `space_hierarchy` and `service_accounts`.
+- **It lists what it switches on:** the number of users (`users`; 0 means unlimited) and features such as `offboarding`, `content_separation`, `space_hierarchy` `service_accounts` and `personal_notifications`.
 - **It is for one major version and runs for a term.** It names the major version it covers (`major`) and, for a subscription or a trial, the day it ends (`expires`). Licences issued earlier carry a maintenance date (`maintenance_until`) instead of a major version; they keep working as described at the end of this section.
 
 **One major version, one term.** Atrium versions are numbered `major.minor.patch` (1.4.2); `server_info` and `admin_license` name the version and release line of the running build. A licence for major version 1 covers every build of 1.x, so each minor release and patch of that version is included while the licence runs. A build of a *newer* major version (2.0 and later) needs a licence for that major version; a licence for a newer major version also covers the earlier ones, so you can go back. When the term ends, the instance runs as Community until a new licence is installed. Renewing brings the licence for the major version that is current then.
@@ -157,6 +158,24 @@ What else to know:
 
 An arrangement that exists keeps working, and nobody loses access on the day the licence ends: the spaces stay below each other and the rights stay as they are. Without the feature in the licence only changes that **narrow** rights are possible: taking a space out of the tree and switching the inheritance off. Putting a space below another one, moving it, and switching the inheritance on need the feature again. `admin_space_parent` tells whether your licence includes it, and a new licence lifts the restriction at once. Nothing is deleted.
 
+## Choosing what you are told
+
+With the feature `personal_notifications` every person can switch notices off **for themselves**. Without it everybody is told as their role says. The tool is `my_notifications`; every user has it, it needs no confirmation and a choice can be undone at once.
+
+*"Show my notification settings."* lists what is on and what is off. *"Stop sending me notices about the daily report."* switches a kind off; *"Stop telling me about waiting drafts in Operations."* switches one space off; *"Switch all notices off for me."* switches everything off; *"Switch them on again."* and *"Reset my notification settings."* undo it.
+
+- **What you can switch off:** everything, one kind of notice (waiting drafts, decisions on your drafts, items sent to you, health, changed roles, the daily report) and, for waiting drafts only, one space. The daily report goes off as a whole: there is no choice of its sections.
+- **What you cannot switch off:** notices about the instance admin right, for the person concerned and for the other instance admins. They are the signal that the power to administer everything changed hands.
+- **A choice only reduces.** It never switches a notice on for somebody else and gives no access. What you may be told is still decided by your role at the moment of sending.
+- **Nobody is left unseen because of it.** If you switch off the drafts of a space and are its only admin, the instance admins are told of waiting drafts there, until somebody who is told is named.
+- **It takes effect at once**, also for notices that are already waiting.
+- **Instance admins see counts, not names:** `admin_notifications` says how many people have switched something off.
+- **Every mail** ends with the line how to change what you are told.
+
+### When the licence ends
+
+Choices that exist stay in force, so nobody is flooded on the day the licence ends. Without the feature in the licence only switching a notice on again and resetting are possible; a new notice cannot be switched off.
+
 ## FAQ
 
 **Do I need a licence to try the official image?** No. It runs as Community until you install one.
@@ -181,4 +200,4 @@ An arrangement that exists keeps working, and nobody loses access on the day the
 
 **Who sees the licence?** Only instance admins, through `admin_license`. Other users see the edition and the release line in `server_info`.
 
-**The tools `admin_license`, `admin_transfer_personal_space`, `reassign_owner`, `admin_space_parent`, `admin_service_accounts` and `sync_knowledge` do not appear.** They exist only in the Pro edition. `admin_license`, `admin_transfer_personal_space` and `admin_service_accounts` are for instance admins, `reassign_owner` and `admin_space_parent` for space admins and instance admins, `sync_knowledge` for service accounts only ([Connecting other systems](service-accounts.md)). Without the feature `offboarding` the two offboarding tools refuse with a message.
+**The tools `admin_license`, `admin_transfer_personal_space`, `reassign_owner`, `admin_space_parent`, `admin_service_accounts`, `sync_knowledge` and `my_notifications` do not appear.** They exist only in the Pro edition. `admin_license`, `admin_transfer_personal_space` and `admin_service_accounts` are for instance admins, `reassign_owner` and `admin_space_parent` for space admins and instance admins, `sync_knowledge` for service accounts only ([Connecting other systems](service-accounts.md)). Without the feature `offboarding` the two offboarding tools refuse with a message.

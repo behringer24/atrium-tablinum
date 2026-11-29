@@ -97,8 +97,16 @@ func (s *Service) planReport(ctx context.Context, c Connection, due time.Time) e
 		return err
 	}
 	ppl := &people{all: all, roles: map[uuid.UUID]authz.Roles{}}
+	ids := make([]uuid.UUID, 0, len(all))
 	for _, u := range all {
-		if !u.Active || u.IsService() || u.Email == "" {
+		ids = append(ids, u.ID)
+	}
+	choices, err := s.choicesOf(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, u := range all {
+		if !u.Active || u.IsService() || u.Email == "" || choices.off(u.ID, DailyReport, nil) {
 			continue
 		}
 		roles, err := ppl.rolesOf(ctx, s, u)

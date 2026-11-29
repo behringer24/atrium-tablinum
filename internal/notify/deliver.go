@@ -202,7 +202,30 @@ func (s *Service) send(ctx context.Context) error {
 	mails := map[mailKey][]delivery{}
 	var mailOrder []mailKey
 	perConn := map[string]int{}
+	// What a person has switched off since the notice was made is respected now: a choice takes effect at once.
+	var rcpt []uuid.UUID
 	for _, d := range due {
+		if d.recipient != uuid.Nil {
+			rcpt = append(rcpt, d.recipient)
+		}
+	}
+	choices, err := s.choicesOf(ctx, rcpt)
+	if err != nil {
+		return err
+	}
+	for _, d := range due {
+		if d.recipient != uuid.Nil && d.kind != kindTest {
+			var space *uuid.UUID
+			if d.space != uuid.Nil {
+				sp := d.space
+				space = &sp
+			}
+			if choices.off(d.recipient, d.kind, space) {
+				_, _ = s.pool.Exec(ctx, `DELETE FROM notification_deliveries WHERE id = $1`, d.id)
+				continue
+			}
+		}
+		d := d
 		c, ok := s.connection(d.connection)
 		if !ok {
 			s.finish(ctx, []delivery{d}, errors.New("the connection is not in use: it is not in the configuration or this edition does not use it"), true)
