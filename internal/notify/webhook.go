@@ -74,14 +74,14 @@ func (s *Service) sendWebhook(ctx context.Context, c Connection, d delivery, spa
 	if spaceNames {
 		space = s.spaceName(ctx, d.space)
 	}
-	text := s.opt.Instance + ": " + line(d, space)
+	text := s.instance() + ": " + line(d, space)
 	var body []byte
 	var err error
 	if c.Type == "slack" {
 		body, err = json.Marshal(map[string]string{"text": text})
 	} else {
 		body, err = json.Marshal(webhookBody{ID: d.id.String(), Type: string(d.kind), CreatedAt: s.now().UTC().Format(time.RFC3339),
-			Instance: s.opt.Instance, Space: space, Count: d.count, Detail: d.detail, Message: text})
+			Instance: s.instance(), Space: space, Count: d.count, Detail: d.detail, Message: text})
 	}
 	if err != nil {
 		return err

@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/behringer24/atrium-tablinum/internal/authz"
 	"github.com/behringer24/atrium-tablinum/internal/users"
 )
 
@@ -216,6 +217,8 @@ func lookOf(k Kind, space string) look {
 		return look{"Received", "#2563a8", "Sent by", "You are told because it was sent to your personal space.", "What was sent to my personal space?"}
 	case HealthChanged:
 		return look{"System health", "#c62828", "By", "You are told because you are an instance admin.", "Show me the system health."}
+	case DailyReport:
+		return look{"Daily report", "#34607f", "", "", ""}
 	case MemberChanged:
 		return look{"Access change", "#5b2d8e", "Changed by", "You are told because your role in a space changed. A role says who may do what in the space; it is not about content.",
 			"Which spaces can I use, and with what role?"}
@@ -252,6 +255,10 @@ type section struct {
 	More    int
 	Prompt  string
 	Reason  string
+	// Report holds the figures of a daily report; Window names the period and Note says that there is nothing in it.
+	Report []reportRow
+	Window string
+	Note   string
 	// Rights is set for a change of roles or of the instance admin right: such a notice is about who may do
 	// what, not about content, and the mail makes that the first thing to see.
 	Rights *rightsView
@@ -278,6 +285,15 @@ func (s *Service) section(ctx context.Context, d delivery) section {
 		heading = strings.TrimSuffix(heading, " Ask your assistant for the system health.")
 	}
 	sec := section{Badge: lk.Badge, Accent: lk.Accent, Heading: heading, Space: space, Prompt: lk.Prompt, Reason: lk.Reason}
+	if d.kind == DraftWaiting && d.recipient != uuid.Nil {
+		// An instance admin who has no role of their own in the space is told because the space has no admin of
+		// its own: say so, so that a mail that looks unexpected is understood.
+		if u, err := s.users.Get(ctx, d.recipient); err == nil && u.InstanceAdmin {
+			if ex, err := s.checker.ExplicitRoles(ctx, u); err == nil && !ex.Can(d.space, authz.Curator) {
+				sec.Reason = "You are told because you are an instance admin and this space has no admin of its own. Name one (space_add_member) and you are no longer told of its drafts."
+			}
+		}
+	}
 	now := s.now()
 	for _, it := range s.items(ctx, d) {
 		mi := mailItem{item: it, Age: ago(now, it.When)}
@@ -303,6 +319,28 @@ func (sec section) text() string {
 	b.WriteString(strings.ToUpper(sec.Badge) + "\r\n" + sec.Heading + "\r\n")
 	if sec.Space != "" {
 		b.WriteString("Space: " + sec.Space + "\r\n")
+	}
+	if sec.Window != "" {
+		b.WriteString("Period: " + sec.Window + "\r\n")
+	}
+	for _, r := range sec.Report {
+		switch {
+		case r.Head:
+			b.WriteString("\r\n\r\n  " + strings.ToUpper(r.Label))
+		case len(r.Lines) > 0:
+			b.WriteString("\r\n  " + r.Label + ":")
+			for _, l := range r.Lines {
+				b.WriteString("\r\n    " + l)
+			}
+		default:
+			b.WriteString("\r\n  " + r.Label + ": " + r.Value)
+		}
+	}
+	if len(sec.Report) > 0 {
+		b.WriteString("\r\n")
+	}
+	if sec.Note != "" {
+		b.WriteString("\r\n" + sec.Note + "\r\n")
 	}
 	if r := sec.Rights; r != nil {
 		b.WriteString("This is about access, not about content.\r\n")
@@ -353,7 +391,7 @@ func (sec section) text() string {
 }
 
 // mailBodies renders the plain-text and the HTML part of a mail.
-func (s *Service) mailBodies(secs []section, card *statusCard, product string) (text, html string) {
+func (s *Service) mailBodies(secs []section, card *statusCard) (text, html string) {
 	var t strings.Builder
 	for i, sec := range secs {
 		if i > 0 {
@@ -364,8 +402,12 @@ func (s *Service) mailBodies(secs []section, card *statusCard, product string) (
 	if card != nil {
 		t.WriteString(card.text())
 	}
-	t.WriteString("\r\n--\r\n" + s.opt.Instance + " · " + product + " Tablinum\r\n")
-	for _, r := range reasons(secs) {
+	t.WriteString("\r\n--\r\n" + s.productName() + "\r\n")
+	rs := reasons(secs)
+	if s.opt.PersonalChoices != nil && s.opt.PersonalChoices() {
+		rs = append(rs, personalChoicesLine)
+	}
+	for _, r := range rs {
 		t.WriteString(r + "\r\n")
 	}
 	var h bytes.Buffer
@@ -375,12 +417,15 @@ func (s *Service) mailBodies(secs []section, card *statusCard, product string) (
 		Sections          []section
 		Status            *statusCard
 		Reasons           []string
-	}{s.opt.Instance, product, preheader(secs), secs, card, reasons(secs)}
+	}{s.instance(), s.productName(), preheader(secs), secs, card, rs}
 	if err := htmlMail.Execute(&h, data); err != nil {
 		return t.String(), "" // the plain-text part alone
 	}
 	return t.String(), h.String()
 }
+
+// personalChoicesLine is the last line of a mail when people can choose what they are told.
+const personalChoicesLine = "To change what you are told, ask your assistant: " + "\"Show my notification settings.\""
 
 // reasons are the distinct reasons why the person is told, for the footer.
 func reasons(secs []section) []string {
@@ -400,6 +445,22 @@ func preheader(secs []section) string {
 	if len(secs) == 0 {
 		return ""
 	}
+	if len(secs[0].Report) > 0 {
+		p := secs[0].Heading + ": "
+		shown := 0
+		for _, r := range secs[0].Report {
+			if r.Head || r.Context || shown == 2 {
+				continue
+			}
+			i := shown
+			shown++
+			if i > 0 {
+				p += "; "
+			}
+			p += r.Label + " " + r.Value
+		}
+		return p
+	}
 	if len(secs) == 1 && len(secs[0].Items) > 0 {
 		p := secs[0].Heading
 		if secs[0].Space != "" {
@@ -417,17 +478,17 @@ func (s *Service) mailMessage(ctx context.Context, c Connection, u users.User, d
 	for _, d := range ds {
 		secs = append(secs, s.section(ctx, d))
 	}
-	subject := s.opt.Instance + ": " + line(ds[0], "")
+	subject := s.instance() + ": " + line(ds[0], "")
 	switch {
 	case len(ds) > 1:
-		subject = fmt.Sprintf("%s: %d notices", s.opt.Instance, len(ds))
+		subject = fmt.Sprintf("%s: %d notices", s.instance(), len(ds))
 	case secs[0].Rights != nil:
-		subject = s.opt.Instance + ": " + secs[0].Badge + " - " + secs[0].Heading
+		subject = s.instance() + ": " + secs[0].Badge + " - " + secs[0].Heading
 	case len(secs[0].Items) == 1 && !secs[0].Items[0].Gone:
 		subject += " " + secs[0].Items[0].Title
 	}
-	text, html := s.mailBodies(secs, s.statusCard(ds), "Atrium")
-	return buildMail(s.now(), s.opt.Instance, c.From, u.Email, subject, text, html), nil
+	text, html := s.mailBodies(secs, s.statusCard(ds))
+	return buildMail(s.now(), s.instance(), c.From, u.Email, subject, text, html), nil
 }
 
 // buildMail is a message with a plain-text and an HTML part (the plain text alone when html is empty).

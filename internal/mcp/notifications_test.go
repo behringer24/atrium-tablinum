@@ -177,3 +177,59 @@ func TestRightsToolsTellThePersonWhoseRoleChanged(t *testing.T) {
 		t.Fatalf("the new instance admin is told, the one who acted is not: %v", got)
 	}
 }
+
+func TestAdminNotificationsChoosesTheDailyReport(t *testing.T) {
+	e := setup(t, 0)
+	var mu sync.Mutex
+	var mails []string
+	e.srv.Notify = notify.New(e.srv.Pool, e.srv.Users, e.srv.Checker, e.srv.Spaces, notify.Options{
+		Enabled: true, Instance: "Atrium", AllowPrivateNetworks: true, MaxWebhooks: 1, MaxMail: 1,
+		Connections: []notify.Connection{
+			{Name: "chat", Type: "slack", URL: "https://hooks.example.org/services/x"},
+			{Name: "mail", Type: "smtp", Host: "mail.test", Port: 587, TLS: "starttls", From: "atrium@x.de"},
+		},
+		Mailer: func(_ context.Context, _ notify.Connection, to string, msg []byte) error {
+			mu.Lock()
+			defer mu.Unlock()
+			mails = append(mails, to+"|"+string(msg))
+			return nil
+		},
+	})
+	boss := e.session(t, "boss@x.de")
+
+	// The report is chosen apart from the events: it needs none, and it is for mail only.
+	set := map[string]any{"action": "set", "connection": "mail", "report": true, "report_at": "06:30", "confirm": true}
+	out := e.mustCall(t, boss, "admin_notifications", set)
+	var found map[string]any
+	for _, c := range out["connections"].([]any) {
+		if cm := c.(map[string]any); cm["name"] == "mail" {
+			found = cm
+		}
+	}
+	if found["daily_report"] != true || found["daily_report_at"] != "06:30" || found["state"] != "off" {
+		t.Errorf("the report is on, at 06:30, and independent of the events: %v", found)
+	}
+	set["connection"] = "chat"
+	if res, err := boss.CallTool(e.ctx, &mcp.CallToolParams{Name: "admin_notifications", Arguments: set}); err == nil && !res.IsError {
+		t.Errorf("a web hook cannot send the report")
+	}
+	set = map[string]any{"action": "set", "connection": "mail", "report_at": "25:99", "confirm": true}
+	if res, err := boss.CallTool(e.ctx, &mcp.CallToolParams{Name: "admin_notifications", Arguments: set}); err == nil && !res.IsError {
+		t.Errorf("the time is checked")
+	}
+
+	// Sending it at once needs a confirmation and goes to the user's own address, also when there is nothing in it.
+	if res, err := boss.CallTool(e.ctx, &mcp.CallToolParams{Name: "admin_notifications", Arguments: map[string]any{"action": "report", "connection": "mail"}}); err == nil && !res.IsError {
+		t.Errorf("the report needs the confirmation of the user")
+	}
+	e.mustCall(t, boss, "admin_notifications", map[string]any{"action": "report", "connection": "mail", "confirm": true})
+	mu.Lock()
+	defer mu.Unlock()
+	if len(mails) != 1 || !strings.HasPrefix(mails[0], "boss@x.de|") {
+		t.Fatalf("one mail to the instance admin: %v", len(mails))
+	}
+	log := e.mustCall(t, boss, "admin_audit_log", map[string]any{"action": "admin_notifications_*"})
+	if raw, _ := json.Marshal(log); !strings.Contains(string(raw), "admin_notifications_report") || !strings.Contains(string(raw), "admin_notifications_set") {
+		t.Errorf("the change and the report are audited: %s", raw)
+	}
+}

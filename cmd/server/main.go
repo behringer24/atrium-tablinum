@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -175,7 +176,7 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 				TLS: c.TLS, Username: c.Username, Password: c.Password, From: c.From})
 		}
 		notifier = notify.New(pool, userStore, checker, spaceStore, notify.Options{Enabled: true, Connections: conns,
-			Limits: func() (int, int) { return edition.NotificationLimits(ed) }, AllowPrivateNetworks: cfg.Notifications.AllowPrivateNetworks, Instance: cfg.Instance.ShortName})
+			Limits: func() (int, int) { return edition.NotificationLimits(ed) }, PersonalChoices: func() bool { return edition.PersonalChoices(ed) }, AllowPrivateNetworks: cfg.Notifications.AllowPrivateNetworks, Instance: cfg.Instance.ShortName, Product: cfg.Instance.ProductName})
 		if _, left := notifier.Connections(); len(left) > 0 {
 			log.Warn("Connections for notifications are left out: this edition uses one web hook and one SMTP connection", "left_out", left)
 		}
@@ -207,6 +208,9 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 		Share:               shareOpt,
 		Notify:              emitter,
 	})
+	if notifier != nil {
+		notifier.SetQuota(quotaStore) // for the storage warnings of the daily report
+	}
 	skillStore := skills.New(pool, spaceStore, skills.Options{AllowSelfApproval: cfg.Skills.AllowSelfApproval, Quota: quotaStore, Share: shareOpt, Notify: emitter})
 	searchSvc, err := search.New(pool, emb, search.Config{
 		FTSLanguages: cfg.Search.FTSLanguages, CandidatesPerMethod: cfg.Search.CandidatesPerMethod, RRFK: cfg.Search.RRFK,
@@ -295,6 +299,21 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 			watch = append(watch, notify.Check{Name: hc.Name, Run: hc.Check})
 		}
 		runner.AddPeriodic(jobs.Periodic{Name: "health_watch", Every: time.Minute, Run: notifier.WatchHealth(watch)})
+		// What the daily report of an instance admin says about the server itself.
+		notifier.SetSystem(func(ctx context.Context) (notify.SystemInfo, error) {
+			var info notify.SystemInfo
+			if st, err := reembedder.Status(ctx); err == nil {
+				info.Sections = notify.SectionsInfo{Model: st.Model, Total: st.Total, Pending: st.Pending, Stale: st.Stale, Rebuild: st.Requested != nil}
+			}
+			for _, p := range runner.PeriodicStatus() {
+				info.Tasks = append(info.Tasks, notify.TaskRun{Name: p.Name, LastRun: p.LastRun, Err: p.LastErr})
+			}
+			sort.Slice(info.Tasks, func(i, j int) bool { return info.Tasks[i].Name < info.Tasks[j].Name })
+			if l, ok := edition.Licence(ed); ok {
+				info.Licence = &notify.LicenceStatus{Status: l.Status, Valid: l.Valid, Summary: l.Summary, Notice: l.Notice, Expires: l.Expires}
+			}
+			return info, nil
+		})
 	}
 	healthChecks = append(healthChecks, mcpserver.HealthCheck{Name: "notifications", Check: func(ctx context.Context) (string, error) {
 		if notifier == nil {
@@ -328,6 +347,9 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 	// The names come from the configuration on the first start; afterwards the database decides.
 	if err := mcpSrv.InitIdentity(ctx); err != nil {
 		return err
+	}
+	if notifier != nil {
+		notifier.SetInstanceName(mcpSrv.ShortName) // mails carry the name an instance admin set, not the first-start value
 	}
 
 	mux := http.NewServeMux()

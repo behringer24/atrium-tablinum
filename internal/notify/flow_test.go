@@ -3,6 +3,8 @@ package notify_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -53,10 +55,12 @@ type flow struct {
 	docs    *docs.Store
 	svc     *notify.Service
 
-	mu     sync.Mutex
-	mails  []sentMail
-	hooks  []map[string]any
-	status int // answer of the web hook
+	mu      sync.Mutex
+	mails   []sentMail
+	hooks   []map[string]any
+	status  int           // answer of the web hook
+	clock   time.Duration // how far the clock of the service is ahead of the real one
+	choices bool          // the edition lets people choose what they are told
 }
 
 func newFlow(t *testing.T) *flow {
@@ -88,6 +92,16 @@ func newFlow(t *testing.T) *flow {
 			{Name: "mail", Type: "smtp", Host: "mail.test", Port: 587, TLS: "starttls", From: "atrium@x.de"},
 		},
 		MaxWebhooks: 1, MaxMail: 1,
+		PersonalChoices: func() bool {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			return f.choices
+		},
+		Now: func() time.Time {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			return time.Now().Add(f.clock)
+		},
 		Mailer: func(_ context.Context, _ notify.Connection, to string, msg []byte) error {
 			f.mu.Lock()
 			defer f.mu.Unlock()
@@ -535,5 +549,440 @@ func TestRightsChangesAreToldToThePersonAndTheInstanceAdmins(t *testing.T) {
 	}
 	if h, _ := json.Marshal(f.hooks); strings.Contains(string(h), "anna") || len(f.hooks) != 1 || f.hooks[0]["type"] != "instance_admin_changed" {
 		t.Errorf("a web hook names nobody: %s", h)
+	}
+}
+
+func TestDailyReportIsMadeOncePerRoleAndNotSentWhenEmpty(t *testing.T) {
+	f := newFlow(t)
+	ops, err := f.spaces.CreateTeam(f.ctx, spaces.CreateParams{Slug: "ops", Name: "Operations", RequireApproval: true, DefaultRole: authz.Reader})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hr, err := f.spaces.CreateTeam(f.ctx, spaces.CreateParams{Slug: "hr", Name: "Personal", DefaultRole: authz.Reader})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.actor("boss@x.de")
+	_ = f.member(ops, f.actor("cora@x.de"), authz.Curator)
+	author := f.member(ops, f.actor("anna@x.de"), authz.Author)
+	sam := f.member(hr, f.actor("sam@x.de"), authz.Admin)
+	for _, title := range []string{"Geheimtitel Eins", "Geheimtitel Zwei"} {
+		if _, err := f.docs.Store(f.ctx, author, docs.StoreParams{SpaceID: ops.ID, Title: title, Content: "text " + title, Force: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The report is chosen apart from the events: no event is on, a report is.
+	f.clock = 2 * time.Hour
+	at := time.Now().Add(f.clock).Add(-time.Minute).UTC().Format("15:04")
+	yes := true
+	if _, _, err := f.svc.SetSetting(f.ctx, "mail", notify.Patch{Report: &yes, ReportAt: &at}, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.svc.SetSetting(f.ctx, "auto", notify.Patch{Report: &yes}, uuid.New()); err == nil {
+		t.Errorf("the report goes by mail: a web hook cannot have it")
+	}
+	// Switching it on starts with the next occurrence of its time; this test lets the time of today count.
+	if _, err := f.pool.Exec(f.ctx, `UPDATE notification_settings SET report_last = now() - interval '2 days' WHERE connection = 'mail'`); err != nil {
+		t.Fatal(err)
+	}
+	f.run()
+	mails := f.mailTo()
+	if len(mails) != 2 || mails["boss@x.de"] == "" || mails["cora@x.de"] == "" {
+		t.Fatalf("the instance admin and the curator get a report; the author, and the space admin of a quiet space, do not: %v", keys(mails))
+	}
+	for _, want := range []string{"Daily report", "Instance", "Knowledge entries", "2 new", "Waiting for review", "2 drafts", " UTC"} {
+		if !strings.Contains(mails["boss@x.de"], want) {
+			t.Errorf("the report of the instance lacks %q: %s", want, mails["boss@x.de"])
+		}
+	}
+	for _, want := range []string{"Operations", "Waiting for review", "2 drafts"} {
+		if !strings.Contains(mails["cora@x.de"], want) {
+			t.Errorf("the report of the curator lacks %q: %s", want, mails["cora@x.de"])
+		}
+	}
+	if strings.Contains(mails["cora@x.de"], "Knowledge entries") {
+		t.Errorf("a curator is told about the review, not about the activity of the space")
+	}
+	for who, m := range mails {
+		if strings.Contains(m, "Geheimtitel") || strings.Contains(m, "anna@x.de") {
+			t.Errorf("a report holds figures, no title and no person (%s): %s", who, m)
+		}
+	}
+	if n := f.count(`SELECT count(*) FROM notification_deliveries WHERE kind = 'daily_report' AND recipient_id = $1`, sam.User.ID); n != 0 {
+		t.Errorf("an empty report leaves no delivery behind: %d", n)
+	}
+
+	// Once a day: running again changes nothing.
+	f.mails = nil
+	f.run()
+	if len(f.mailTo()) != 0 {
+		t.Errorf("a report is made once a day")
+	}
+
+	// A connection can be set to send empty reports.
+	f.mails = nil
+	if _, _, err := f.svc.SetSetting(f.ctx, "mail", notify.Patch{ReportEmpty: &yes}, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(f.ctx, `UPDATE notification_settings SET report_last = now() - interval '2 days' WHERE connection = 'mail'`); err != nil {
+		t.Fatal(err)
+	}
+	f.run()
+	mails = f.mailTo()
+	if mails["sam@x.de"] == "" || !strings.Contains(mails["sam@x.de"], "Nothing to report for this period.") {
+		t.Errorf("with report_empty the space admin gets a report that says there is nothing: %v", mails["sam@x.de"])
+	}
+
+	// What a person gets is decided with the rights at the moment of sending: a delivery for somebody who has no role
+	// any more is dropped.
+	f.mails = nil
+	rita := f.actor("rita@x.de")
+	if _, err := f.pool.Exec(f.ctx, `INSERT INTO notification_deliveries (connection, kind, space_id, recipient_id, detail, send_after)
+		VALUES ('mail', 'daily_report', $1, $2, $3, now())`, uuid.Nil, rita.User.ID, time.Now().Add(f.clock).UTC().Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+	f.run()
+	if len(f.mailTo()["rita@x.de"]) != 0 {
+		t.Errorf("a person without a role gets no report")
+	}
+
+	// The report can be sent at once to look at it.
+	f.mails = nil
+	boss := f.actor("boss@x.de")
+	if err := f.svc.SendReportNow(f.ctx, "mail", boss.User); err != nil {
+		t.Fatal(err)
+	}
+	if m := f.mailTo()["boss@x.de"]; !strings.Contains(m, "Instance") {
+		t.Errorf("SendReportNow sends the report: %s", m)
+	}
+}
+
+func TestInstanceAdminsAreToldOfDraftsOnlyWhenTheSpaceHasNoAdminOfItsOwn(t *testing.T) {
+	f := newFlow(t)
+	ops, err := f.spaces.CreateTeam(f.ctx, spaces.CreateParams{Slug: "ops", Name: "Operations", RequireApproval: true, DefaultRole: authz.Reader})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.actor("boss@x.de")
+	second := f.actor("boss2@x.de")
+	if err := f.users.SetInstanceAdmin(f.ctx, second.User.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.member(ops, f.actor("cora@x.de"), authz.Curator)
+	author := f.member(ops, f.actor("anna@x.de"), authz.Author)
+	f.choose("mail", true, "", "draft_waiting")
+	n := 0
+	draft := func() map[string]string {
+		t.Helper()
+		f.mails = nil
+		n++
+		if _, err := f.docs.Store(f.ctx, author, docs.StoreParams{SpaceID: ops.ID, Title: fmt.Sprintf("Entwurf %d", n), Content: fmt.Sprintf("text %d", n), Force: true}); err != nil {
+			t.Fatal(err)
+		}
+		f.run()
+		return f.mailTo()
+	}
+	told := func(m map[string]string, who ...string) {
+		t.Helper()
+		if len(m) != len(who) {
+			t.Fatalf("told %v, want %v", keys(m), who)
+		}
+		for _, w := range who {
+			if m[w] == "" {
+				t.Fatalf("%s is not told: %v", w, keys(m))
+			}
+		}
+	}
+
+	// No admin of the space: all instance admins are told, with the curator, and the mail says why.
+	m := draft()
+	told(m, "boss@x.de", "boss2@x.de", "cora@x.de")
+	if !strings.Contains(m["boss@x.de"], "no admin of its own") || strings.Contains(m["cora@x.de"], "no admin of its own") {
+		t.Errorf("the instance admin is told why, the curator is not: %s", m["boss@x.de"])
+	}
+
+	// An admin of the space: the instance admins are not told any more, the admin and the curator are.
+	ada := f.member(ops, f.actor("ada@x.de"), authz.Admin)
+	told(draft(), "ada@x.de", "cora@x.de")
+
+	// Several admins of the space are all told.
+	ada2 := f.member(ops, f.actor("ada2@x.de"), authz.Admin)
+	told(draft(), "ada@x.de", "ada2@x.de", "cora@x.de")
+
+	// A locked admin is no admin: the instance admins are told again.
+	if err := f.users.SetActive(f.ctx, ada.User.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.users.SetActive(f.ctx, ada2.User.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	f.checker.InvalidateAll()
+	told(draft(), "boss@x.de", "boss2@x.de", "cora@x.de")
+
+	// An instance admin who is curator of the space by an entry of their own is told like any curator, even when the
+	// space has an admin.
+	if err := f.users.SetActive(f.ctx, ada.User.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	f.checker.InvalidateAll()
+	boss := f.actor("boss@x.de")
+	if err := f.spaces.SetMember(f.ctx, ops.ID, spaces.PrincipalUser, boss.User.ID, authz.Curator, boss.User.ID); err != nil {
+		t.Fatal(err)
+	}
+	told(draft(), "ada@x.de", "boss@x.de", "cora@x.de")
+}
+
+func TestReportSaysHowTheServerIsAndIsSentForALicenceThatEnds(t *testing.T) {
+	f := newFlow(t)
+	ops, err := f.spaces.CreateTeam(f.ctx, spaces.CreateParams{Slug: "ops", Name: "Operations", DefaultRole: authz.Reader})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.actor("boss@x.de")
+	_ = f.member(ops, f.actor("cora@x.de"), authz.Curator)
+	// Nothing happened: the accounts are old.
+	if _, err := f.pool.Exec(f.ctx, `UPDATE users SET created_at = now() - interval '10 days'`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Add(2 * time.Hour).UTC()
+	info := notify.SystemInfo{
+		Sections: notify.SectionsInfo{Model: "bge-m3", Total: 732, Pending: 100},
+		Tasks: []notify.TaskRun{{Name: "reembed", LastRun: now.Add(-3 * time.Minute)}, {Name: "audit_retention"},
+			{Name: "notifications", LastRun: now.Add(-time.Minute), Err: "smtp: connection refused"}},
+	}
+	far := now.AddDate(0, 0, 200)
+	info.Licence = &notify.LicenceStatus{Status: "valid", Valid: true, Summary: "Pro edition, licensed to Example GmbH", Expires: &far}
+	f.svc.SetSystem(func(context.Context) (notify.SystemInfo, error) { return info, nil })
+
+	f.clock = 2 * time.Hour
+	at := now.Add(-time.Minute).Format("15:04")
+	yes := true
+	if _, _, err := f.svc.SetSetting(f.ctx, "mail", notify.Patch{Report: &yes, ReportAt: &at}, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	again := func() {
+		t.Helper()
+		f.mails = nil
+		if _, err := f.pool.Exec(f.ctx, `UPDATE notification_settings SET report_last = now() - interval '2 days' WHERE connection = 'mail'`); err != nil {
+			t.Fatal(err)
+		}
+		f.run()
+	}
+
+	// The state of the server is no reason to send the report: with nothing to say it is not sent.
+	again()
+	if m := f.mailTo(); len(m) != 0 {
+		t.Fatalf("a report with only the state of the server is not sent: %v", keys(m))
+	}
+
+	// A licence that ends within 14 days is a reason; the mail says how the server is.
+	soon := now.AddDate(0, 0, 10)
+	info.Licence = &notify.LicenceStatus{Status: "valid", Valid: true, Summary: "Pro edition, licensed to Example GmbH", Expires: &soon}
+	again()
+	m := f.mailTo()
+	if len(m) != 1 || m["boss@x.de"] == "" {
+		t.Fatalf("only the instance admin gets it: %v", keys(m))
+	}
+	for _, want := range []string{"System", "Indexing", "632 of 732 sections embedded", "100 new waiting", "Background tasks, last run", "reembed: ",
+		"audit_retention: has not run yet", "failed: smtp: connection refused", "Licence", "licensed to Example GmbH", "The term ends on", "in 10 days"} {
+		if !strings.Contains(m["boss@x.de"], want) {
+			t.Errorf("the report lacks %q: %s", want, m["boss@x.de"])
+		}
+	}
+
+	// A licence that does not apply any more is a reason too.
+	info.Licence = &notify.LicenceStatus{Status: "expired", Valid: false, Summary: "Licence expired; the instance runs as Community"}
+	again()
+	if m := f.mailTo(); !strings.Contains(m["boss@x.de"], "Licence expired") {
+		t.Errorf("an expired licence is a reason to send: %v", keys(m))
+	}
+
+	// Far from its end it is only information, which a connection set to send empty reports includes.
+	info.Licence = &notify.LicenceStatus{Status: "valid", Valid: true, Summary: "Pro edition, licensed to Example GmbH", Expires: &far}
+	if _, _, err := f.svc.SetSetting(f.ctx, "mail", notify.Patch{ReportEmpty: &yes}, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	again()
+	m = f.mailTo()
+	if !strings.Contains(m["boss@x.de"], "Nothing to report for this period.") || !strings.Contains(m["boss@x.de"], "Valid until") || !strings.Contains(m["boss@x.de"], "Indexing") {
+		t.Errorf("an empty report still says how the server is: %v", m["boss@x.de"])
+	}
+	// The part about the server is for instance admins only.
+	if strings.Contains(m["cora@x.de"], "Indexing") || strings.Contains(m["cora@x.de"], "Licence") {
+		t.Errorf("the curator is told nothing about the server: %s", m["cora@x.de"])
+	}
+}
+
+func TestWhatAPersonSwitchedOffIsNotSent(t *testing.T) {
+	f := newFlow(t)
+	ops, err := f.spaces.CreateTeam(f.ctx, spaces.CreateParams{Slug: "ops", Name: "Operations", RequireApproval: true, DefaultRole: authz.Reader})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hr, err := f.spaces.CreateTeam(f.ctx, spaces.CreateParams{Slug: "hr", Name: "Personal", RequireApproval: true, DefaultRole: authz.Reader})
+	if err != nil {
+		t.Fatal(err)
+	}
+	boss := f.actor("boss@x.de")
+	cora := f.member(ops, f.actor("cora@x.de"), authz.Curator)
+	cora = f.member(hr, cora, authz.Curator)
+	ada := f.member(ops, f.actor("ada@x.de"), authz.Admin)
+	author := f.member(ops, f.actor("anna@x.de"), authz.Author)
+	author = f.member(hr, author, authz.Author)
+	f.choose("mail", true, "", "draft_waiting", "draft_approved", "member_changed", "instance_admin_changed")
+	n := 0
+	draft := func(sp spaces.Space) map[string]string {
+		t.Helper()
+		f.mails = nil
+		n++
+		if _, err := f.docs.Store(f.ctx, author, docs.StoreParams{SpaceID: sp.ID, Title: fmt.Sprintf("Entwurf %d", n), Content: fmt.Sprintf("text %d", n), Force: true}); err != nil {
+			t.Fatal(err)
+		}
+		f.run()
+		return f.mailTo()
+	}
+	told := func(m map[string]string, who ...string) {
+		t.Helper()
+		if len(m) != len(who) {
+			t.Fatalf("told %v, want %v", keys(m), who)
+		}
+		for _, w := range who {
+			if m[w] == "" {
+				t.Fatalf("%s is not told: %v", w, keys(m))
+			}
+		}
+	}
+	off := func(u users.User, kind string, space *uuid.UUID) {
+		t.Helper()
+		if err := f.svc.SetChoice(f.ctx, u.ID, notify.Choice{Kind: kind, Space: space}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Nothing chosen: as the roles say. Ada is the admin of Operations, the instance admin is not told.
+	told(draft(ops), "ada@x.de", "cora@x.de")
+
+	// One space off, for waiting drafts only: Cora is still told in the other space.
+	off(cora.User, string(notify.DraftWaiting), &ops.ID)
+	told(draft(ops), "ada@x.de")
+	told(draft(hr), "boss@x.de", "cora@x.de") // Personal has no admin of its own: the instance admin is told too
+
+	// The only admin of a space switched it off: she does not count as the admin who sees the draft, so the
+	// instance admin is told until somebody is named (the fallback is decided after the choices).
+	off(ada.User, string(notify.DraftWaiting), nil)
+	told(draft(ops), "boss@x.de")
+	if err := f.svc.ClearChoice(f.ctx, ada.User.ID, notify.Choice{Kind: string(notify.DraftWaiting)}); err != nil {
+		t.Fatal(err)
+	}
+	told(draft(ops), "ada@x.de")
+
+	// A kind off, and everything off; the notice about the instance admin right is never switched off.
+	off(cora.User, string(notify.DraftWaiting), nil)
+	off(cora.User, notify.ChoiceAll, nil)
+	told(draft(hr), "boss@x.de")
+	f.mails = nil
+	by := boss.User.ID
+	if err := f.svc.Emit(f.ctx, f.pool, notify.Event{Kind: notify.InstanceAdminChanged, RecipientID: &cora.User.ID, ActorID: &by}); err != nil {
+		t.Fatal(err)
+	}
+	f.run()
+	if m := f.mailTo(); m["cora@x.de"] == "" {
+		t.Errorf("the notice about the instance admin right reaches a person who switched everything off: %v", keys(m))
+	}
+
+	// A choice takes effect at once, also for a notice that waits (here in a digest).
+	f.choose("mail", true, "digest", "draft_waiting")
+	if err := f.svc.ClearChoice(f.ctx, cora.User.ID, notify.Choice{Kind: notify.ChoiceAll}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.ClearChoice(f.ctx, cora.User.ID, notify.Choice{Kind: string(notify.DraftWaiting)}); err != nil {
+		t.Fatal(err)
+	}
+	f.mails = nil
+	n++
+	if _, err := f.docs.Store(f.ctx, author, docs.StoreParams{SpaceID: hr.ID, Title: fmt.Sprintf("Entwurf %d", n), Content: "wartet im Digest", Force: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Run(f.ctx); err != nil { // routed, waits for the time of the digest
+		t.Fatal(err)
+	}
+	off(cora.User, string(notify.DraftWaiting), &hr.ID)
+	f.run()
+	if m := f.mailTo(); m["cora@x.de"] != "" {
+		t.Errorf("a choice made while the notice waited was not respected: %v", keys(m))
+	}
+	if c := f.count(`SELECT count(*) FROM notification_deliveries WHERE recipient_id = $1 AND status = 'pending'`, cora.User.ID); c != 0 {
+		t.Errorf("the delivery of a notice that was switched off is dropped: %d", c)
+	}
+
+	// The daily report is switched off as a whole, and only so.
+	f.clock = 2 * time.Hour
+	at := time.Now().Add(f.clock).Add(-time.Minute).UTC().Format("15:04")
+	yes := true
+	if _, _, err := f.svc.SetSetting(f.ctx, "mail", notify.Patch{Report: &yes, ReportAt: &at}, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	report := func() map[string]string {
+		t.Helper()
+		f.mails = nil
+		if _, err := f.pool.Exec(f.ctx, `UPDATE notification_settings SET report_last = now() - interval '2 days' WHERE connection = 'mail'`); err != nil {
+			t.Fatal(err)
+		}
+		f.run()
+		return f.mailTo()
+	}
+	if m := report(); m["cora@x.de"] == "" || m["boss@x.de"] == "" {
+		t.Fatalf("the report goes to the curator and the instance admin: %v", keys(m))
+	}
+	off(cora.User, string(notify.DailyReport), nil)
+	if m := report(); m["cora@x.de"] != "" || m["boss@x.de"] == "" {
+		t.Errorf("a person who switched the report off does not get it: %v", keys(m))
+	}
+
+	// What can be chosen is checked, and only the people are counted.
+	if err := f.svc.SetChoice(f.ctx, cora.User.ID, notify.Choice{Kind: string(notify.InstanceAdminChanged)}); !errors.Is(err, notify.ErrFloor) {
+		t.Errorf("the notice about the admin right has a floor: %v", err)
+	}
+	if err := f.svc.SetChoice(f.ctx, cora.User.ID, notify.Choice{Kind: "nonsense"}); err == nil {
+		t.Errorf("an unknown kind is refused")
+	}
+	if err := f.svc.SetChoice(f.ctx, cora.User.ID, notify.Choice{Kind: string(notify.DraftApproved), Space: &ops.ID}); err == nil {
+		t.Errorf("a space can be chosen only for waiting drafts")
+	}
+	if p, _ := f.svc.ChoiceStats(f.ctx); p != 1 {
+		t.Errorf("one person has choices: %d", p)
+	}
+	if err := f.svc.ResetChoices(f.ctx, cora.User.ID); err != nil {
+		t.Fatal(err)
+	}
+	if cs, _ := f.svc.Choices(f.ctx, cora.User.ID); len(cs) != 0 {
+		t.Errorf("reset removes all choices: %v", cs)
+	}
+}
+
+func TestTheMailSaysHowToChooseOnlyWhenTheEditionLetsPeopleChoose(t *testing.T) {
+	f := newFlow(t)
+	ops, _ := f.spaces.CreateTeam(f.ctx, spaces.CreateParams{Slug: "ops", Name: "Operations", RequireApproval: true, DefaultRole: authz.Reader})
+	_ = f.member(ops, f.actor("cora@x.de"), authz.Curator)
+	author := f.member(ops, f.actor("anna@x.de"), authz.Author)
+	f.choose("mail", true, "", "draft_waiting")
+	send := func(title string) string {
+		t.Helper()
+		f.mails = nil
+		if _, err := f.docs.Store(f.ctx, author, docs.StoreParams{SpaceID: ops.ID, Title: title, Content: "text " + title, Force: true}); err != nil {
+			t.Fatal(err)
+		}
+		f.run()
+		return f.mailTo()["cora@x.de"]
+	}
+	if m := send("Eins"); m == "" || strings.Contains(m, "Show my notification settings") {
+		t.Errorf("without the feature the mail has no such line: %s", m)
+	}
+	f.mu.Lock()
+	f.choices = true
+	f.mu.Unlock()
+	if m := send("Zwei"); !strings.Contains(m, "Show my notification settings") {
+		t.Errorf("with the feature the mail says how to choose: %s", m)
 	}
 }

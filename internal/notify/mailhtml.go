@@ -65,8 +65,7 @@ var htmlMail = template.Must(template.New("mail").Parse(`<!doctype html>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;font-family:'Segoe UI',Helvetica,Arial,sans-serif;color:#1c1c1c;">
 <tr><td style="background:#1b3358;border-radius:10px 10px 0 0;padding:18px 24px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-<td style="font-size:22px;font-weight:700;color:#f4f6fa;letter-spacing:.2px;"><span style="color:#f2b441;">&#9679;</span>&nbsp; {{.Product}}</td>
-<td align="right" style="font-size:13px;color:#c8d2e4;">{{.Instance}}</td></tr></table></td></tr>
+<td style="font-size:22px;font-weight:700;color:#f4f6fa;letter-spacing:.2px;"><span style="color:#f2b441;">&#9679;</span>&nbsp; {{.Instance}}</td></tr></table></td></tr>
 <tr><td style="background:#ffffff;border-radius:0 0 10px 10px;border:1px solid #dde2ea;border-top:0;">
 {{range $i, $sec := .Sections}}{{if $i}}<div style="border-top:1px solid #e6e9ef;margin:0 24px;"></div>{{end}}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0">{{if .Rights}}<tr><td style="background:{{.Accent}};padding:22px 24px 20px 24px;">
@@ -82,7 +81,15 @@ var htmlMail = template.Must(template.New("mail").Parse(`<!doctype html>
 <span style="display:inline-block;background:{{.Accent}};color:#ffffff;border-radius:999px;padding:3px 11px;font-size:11px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;">{{.Badge}}</span>
 <div style="font-size:21px;line-height:1.3;font-weight:600;color:#1b3358;margin-top:10px;">{{.Heading}}</div>
 {{if .Space}}<div style="font-size:14px;color:#5b6472;margin-top:4px;">Space &middot; <b style="color:#1c1c1c;">{{.Space}}</b></div>{{end}}
+{{if .Window}}<div style="font-size:13px;color:#5b6472;margin-top:4px;">{{.Window}}</div>{{end}}
 </td></tr>{{end}}
+{{if .Report}}<tr><td style="padding:8px 24px 0 24px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #eef0f3;">
+{{range .Report}}{{if .Head}}<tr><td colspan="2" style="padding:18px 0 6px 0;font-size:11px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:#7a8494;border-bottom:1px solid #eef0f3;">{{.Label}}</td></tr>
+{{else}}<tr><td style="padding:10px 0;font-size:14px;color:#5b6472;border-bottom:1px solid #eef0f3;width:42%;" valign="top">{{.Label}}</td>
+<td style="padding:10px 0;font-size:14px;font-weight:600;border-bottom:1px solid #eef0f3;color:{{if .Alert}}#b7791f{{else}}#1c1c1c{{end}};" valign="top">{{.Value}}{{range .Lines}}<div style="font-weight:400;font-size:13px;line-height:1.5;">{{.}}</div>{{end}}</td></tr>
+{{end}}{{end}}</table></td></tr>{{end}}
+{{if .Note}}<tr><td style="padding:12px 24px 0 24px;font-size:14px;color:#5b6472;">{{.Note}}</td></tr>{{end}}
 {{range .Items}}<tr><td style="padding:8px 24px 0 24px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f7f9;border-left:4px solid {{$sec.Accent}};border-radius:6px;"><tr><td style="padding:12px 14px;">
 {{if .Title}}<div style="font-size:16px;line-height:1.35;font-weight:600;color:#1c1c1c;">{{.Title}}</div>{{end}}
@@ -118,6 +125,20 @@ var htmlMail = template.Must(template.New("mail").Parse(`<!doctype html>
 </div></td></tr></table>{{end}}
 </td></tr>
 <tr><td style="padding:16px 8px 0 8px;font-size:12px;line-height:1.6;color:#7a8494;text-align:center;">
-{{range .Reasons}}{{.}}<br>{{end}}{{.Instance}} &middot; {{.Product}} Tablinum</td></tr>
+{{range .Reasons}}{{.}}<br>{{end}}{{.Product}}</td></tr>
 </table></td></tr></table></body></html>
 `))
+
+// reportRow is one line of a daily report: what it is about and its figure. An alert is something that needs a
+// look (a draft that waits, a failing check); the rest is for information.
+type reportRow struct {
+	Label string
+	Value string
+	Alert bool
+	// Lines are several lines under one label, in place of Value.
+	Lines []string
+	// Head is a heading between rows, not a figure.
+	Head bool
+	// Context marks a row that is only there for information: a report that holds nothing else is not sent.
+	Context bool
+}

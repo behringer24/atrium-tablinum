@@ -20,21 +20,29 @@ type Setting struct {
 	DigestAt   string // HH:MM, UTC
 	SpaceNames bool   // name the space in a message of a web hook
 	Events     []Kind
+	// The daily report, a mail with the figures of the last 24 hours, is chosen apart from the events: it works
+	// without any of them and does not change what is sent instantly.
+	ReportEnabled bool
+	ReportAt      string // HH:MM, UTC
+	ReportEmpty   bool   // send it also when there is nothing to report
 }
 
 // Patch changes a setting; nil leaves a value as it is.
 type Patch struct {
-	Enabled    *bool
-	Mode       *string
-	DigestAt   *string
-	SpaceNames *bool
-	Events     *[]string
+	Enabled     *bool
+	Mode        *string
+	DigestAt    *string
+	SpaceNames  *bool
+	Events      *[]string
+	Report      *bool
+	ReportAt    *string
+	ReportEmpty *bool
 }
 
 var digestTime = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 
 func defaultSetting(name string) Setting {
-	return Setting{Connection: name, Mode: "instant", DigestAt: "08:00", Events: []Kind{}}
+	return Setting{Connection: name, Mode: "instant", DigestAt: "08:00", Events: []Kind{}, ReportAt: "07:00"}
 }
 
 // Settings returns the setting of every connection in use (the defaults where none was chosen).
@@ -43,14 +51,14 @@ func (s *Service) Settings(ctx context.Context) (map[string]Setting, error) {
 	for _, c := range s.inUse() {
 		out[c.Name] = defaultSetting(c.Name)
 	}
-	rows, err := s.pool.Query(ctx, `SELECT connection, enabled, mode, digest_at, space_names FROM notification_settings`)
+	rows, err := s.pool.Query(ctx, `SELECT connection, enabled, mode, digest_at, space_names, report_enabled, report_at, report_empty FROM notification_settings`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var st Setting
-		if err := rows.Scan(&st.Connection, &st.Enabled, &st.Mode, &st.DigestAt, &st.SpaceNames); err != nil {
+		if err := rows.Scan(&st.Connection, &st.Enabled, &st.Mode, &st.DigestAt, &st.SpaceNames, &st.ReportEnabled, &st.ReportAt, &st.ReportEmpty); err != nil {
 			return nil, err
 		}
 		if cur, ok := out[st.Connection]; ok {
@@ -84,7 +92,8 @@ var ErrUnknownConnection = errors.New("there is no such connection in use")
 
 // SetSetting applies the patch to the connection and returns the setting before and after.
 func (s *Service) SetSetting(ctx context.Context, name string, p Patch, by uuid.UUID) (before, after Setting, err error) {
-	if _, ok := s.connection(name); !ok {
+	conn, ok := s.connection(name)
+	if !ok {
 		return before, after, ErrUnknownConnection
 	}
 	all, err := s.Settings(ctx)
@@ -127,6 +136,21 @@ func (s *Service) SetSetting(ctx context.Context, name string, p Patch, by uuid.
 		}
 		sort.Slice(after.Events, func(i, j int) bool { return after.Events[i] < after.Events[j] })
 	}
+	if p.Report != nil {
+		after.ReportEnabled = *p.Report
+	}
+	if p.ReportAt != nil {
+		if !digestTime.MatchString(*p.ReportAt) {
+			return before, after, errors.New("report_at must be a time of day as HH:MM (UTC)")
+		}
+		after.ReportAt = *p.ReportAt
+	}
+	if p.ReportEmpty != nil {
+		after.ReportEmpty = *p.ReportEmpty
+	}
+	if after.ReportEnabled && conn.Type != "smtp" {
+		return before, after, errors.New("the daily report goes by mail: choose an SMTP connection")
+	}
 	if after.Enabled && len(after.Events) == 0 {
 		return before, after, errors.New("choose at least one event before switching the connection on")
 	}
@@ -135,10 +159,15 @@ func (s *Service) SetSetting(ctx context.Context, name string, p Patch, by uuid.
 		return before, after, err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `INSERT INTO notification_settings (connection, enabled, mode, digest_at, space_names, updated_by, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, now())
-		ON CONFLICT (connection) DO UPDATE SET enabled = $2, mode = $3, digest_at = $4, space_names = $5, updated_by = $6, updated_at = now()`,
-		name, after.Enabled, after.Mode, after.DigestAt, after.SpaceNames, by); err != nil {
+	// A report that is switched on, or moved to another time, starts with the next occurrence of its time: the
+	// slot that has passed today is not made up for.
+	restart := (after.ReportEnabled && !before.ReportEnabled) || after.ReportAt != before.ReportAt
+	if _, err := tx.Exec(ctx, `INSERT INTO notification_settings (connection, enabled, mode, digest_at, space_names, report_enabled, report_at, report_empty, report_last, updated_by, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $9 THEN now() END, $10, now())
+		ON CONFLICT (connection) DO UPDATE SET enabled = $2, mode = $3, digest_at = $4, space_names = $5,
+			report_enabled = $6, report_at = $7, report_empty = $8,
+			report_last = CASE WHEN $9 THEN now() ELSE notification_settings.report_last END, updated_by = $10, updated_at = now()`,
+		name, after.Enabled, after.Mode, after.DigestAt, after.SpaceNames, after.ReportEnabled, after.ReportAt, after.ReportEmpty, restart, by); err != nil {
 		return before, after, err
 	}
 	if p.Events != nil {

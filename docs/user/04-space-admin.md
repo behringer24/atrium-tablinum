@@ -201,6 +201,8 @@ Ask an instance admin when you need to:
 
 **Do role changes apply to open chats?** Yes. The assistant's next call uses the new role.
 
+**Do I get a report on my space?** Yes, if the instance admin switched the daily report on: once a day a mail with the figures of the last 24 hours for each space you administer (new, changed, archived and deleted entries and skills, what waits for review, decisions, members that were added or removed, spaces that are nearly full). It holds counts only, no titles and no names, and it is not sent on a day with nothing to report.
+
 **Is the person told that their role changed?** Yes, by mail, if the instance admin switched notifications on (see the guide for instance admins). The mail says what changed and who did it; it never contains content. Without notifications, tell them yourself.
 
 **Can I lock a user out of Atrium?** Only for your space (remove them). Locking an account entirely is for instance admins.

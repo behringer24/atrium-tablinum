@@ -124,10 +124,18 @@ type Options struct {
 	Limits func() (webhooks, mail int)
 	// AllowPrivateNetworks lets a web hook reach private addresses.
 	AllowPrivateNetworks bool
-	// Instance is the name shown in a notice.
+	// Instance is the name shown in a notice (the short name). SetInstanceName replaces it with a live source, so
+	// that a name an instance admin changes shows up in the next mail.
 	Instance string
+	// Product is the name of the product, shown in the footer of a mail; empty = "Atrium Tablinum".
+	Product string
 	// Mailer replaces the SMTP delivery; for tests.
 	Mailer func(ctx context.Context, c Connection, to string, msg []byte) error
+	// Now replaces the clock; for tests.
+	Now func() time.Time
+	// PersonalChoices says whether the edition lets people choose what they are told; if so, a mail ends with the
+	// line how to do it. Asked for every mail.
+	PersonalChoices func() bool
 }
 
 // Service routes and delivers notices.
@@ -144,7 +152,12 @@ type Service struct {
 	mail func(ctx context.Context, c Connection, to string, msg []byte) error
 	now  func() time.Time
 
+	nameMu       sync.RWMutex
+	instanceName func() string // the current short name; nil = Options.Instance
+
 	mu          sync.Mutex
+	quota       QuotaReader  // for the storage warnings of the daily report; nil = none
+	system      SystemReader // for the part about the server in the report of an instance admin; nil = none
 	lastCleanup time.Time
 	health      map[string]bool // check name -> ok, for WatchHealth
 	status      []CheckResult   // the last result of every check, in order, for the status card of a mail
@@ -159,7 +172,39 @@ func New(pool *pgxpool.Pool, u *users.Store, checker *authz.Checker, sp *spaces.
 	if opt.Mailer != nil {
 		s.mail = opt.Mailer
 	}
+	if opt.Now != nil {
+		s.now = opt.Now
+	}
 	return s
+}
+
+// SetInstanceName makes the service ask f for the name shown in a notice whenever it needs it. The short name is
+// seeded from the configuration and then owned by the database, where an instance admin changes it.
+func (s *Service) SetInstanceName(f func() string) {
+	s.nameMu.Lock()
+	s.instanceName = f
+	s.nameMu.Unlock()
+}
+
+// instance is the name shown in a notice: the live short name, or the one from the options.
+func (s *Service) instance() string {
+	s.nameMu.RLock()
+	f := s.instanceName
+	s.nameMu.RUnlock()
+	if f != nil {
+		if n := f(); n != "" {
+			return n
+		}
+	}
+	return s.opt.Instance
+}
+
+// productName is the name of the product, shown in the footer of a mail.
+func (s *Service) productName() string {
+	if s.opt.Product != "" {
+		return s.opt.Product
+	}
+	return "Atrium Tablinum"
 }
 
 // Enabled reports whether notices are sent at all.

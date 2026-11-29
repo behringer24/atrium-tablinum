@@ -8,6 +8,7 @@ package edition
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -68,6 +69,15 @@ func NotificationLimits(r Running) (webhooks, mail int) {
 	return CommunityMaxWebhooks, CommunityMaxMail
 }
 
+// PersonalChoices says whether the edition lets people choose what they are told. It is asked of an edition that has
+// the optional method PersonalChoices() bool, next to NotificationLimits; the Community edition has none.
+func PersonalChoices(r Running) bool {
+	if p, ok := r.(interface{ PersonalChoices() bool }); ok {
+		return p.PersonalChoices()
+	}
+	return false
+}
+
 // Prober is optionally implemented by an edition to say more in admin_health than its name.
 type Prober interface {
 	Probe(ctx context.Context) (detail string, err error)
@@ -79,6 +89,31 @@ func Probe(ctx context.Context, r Running) (string, error) {
 		return p.Probe(ctx)
 	}
 	return r.Name() + " edition", nil
+}
+
+// LicenceInfo is what the daily report says about the licence of an instance.
+type LicenceInfo struct {
+	// Status is the state of the licence as the edition names it ("valid", "expired", ...).
+	Status string
+	// Valid says that the licence is in effect.
+	Valid bool
+	// Summary is one sentence for an admin, Notice a sentence about a date that is near ("" = none).
+	Summary, Notice string
+	// Expires is the end of the term; nil if there is none.
+	Expires *time.Time
+}
+
+// LicenceReporter is optionally implemented by an edition that works with a licence.
+type LicenceReporter interface {
+	Licence() LicenceInfo
+}
+
+// Licence is the licence of the edition, if it has one (false for the Community edition).
+func Licence(r Running) (LicenceInfo, bool) {
+	if l, ok := r.(LicenceReporter); ok {
+		return l.Licence(), true
+	}
+	return LicenceInfo{}, false
 }
 
 // StartFunc starts an edition once the database is ready.

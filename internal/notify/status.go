@@ -115,7 +115,7 @@ func (s *Service) Test(ctx context.Context, name, toEmail string) error {
 	}
 	d := delivery{id: uuid.New(), connection: name, kind: kindTest, count: 1}
 	if c.Type == "smtp" {
-		msg := buildMail(s.now(), s.opt.Instance, c.From, toEmail, s.opt.Instance+": test notice", "- "+line(d, "")+"\r\n", "Atrium")
+		msg := buildMail(s.now(), s.instance(), c.From, toEmail, s.instance()+": test notice", "- "+line(d, "")+"\r\n", "")
 		return s.mail(ctx, c, toEmail, msg)
 	}
 	return s.sendWebhook(ctx, c, d, false)
