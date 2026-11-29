@@ -212,10 +212,11 @@ func (s *Service) reportSections(ctx context.Context, u users.User, end time.Tim
 		}
 	}
 	for _, sec := range all {
-		if len(sec.Report) > 0 {
+		switch {
+		case hasContent(sec.Report):
 			content = true
 			secs = append(secs, sec)
-		} else if sendEmpty {
+		case sendEmpty:
 			sec.Note = "Nothing to report for this period."
 			secs = append(secs, sec)
 		}
@@ -374,6 +375,17 @@ func (s *Service) storageRows(ctx context.Context, rows []reportRow, team []spac
 	return rows
 }
 
+// hasContent says whether a report has a figure that is a reason to send it. Rows that are only for information
+// (the state of the server) are not.
+func hasContent(rows []reportRow) bool {
+	for _, r := range rows {
+		if !r.Head && !r.Context {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Service) instanceSection(ctx context.Context, team []spaces.Space, from, to time.Time) (section, error) {
 	c, err := s.counts(ctx, from, to, nil)
 	if err != nil {
@@ -416,6 +428,7 @@ func (s *Service) instanceSection(ctx context.Context, team []spaces.Space, from
 	}
 	rows = addRow(rows, "Notices given up", numberIf(failed), true)
 	rows = s.storageRows(ctx, rows, team)
+	rows = append(rows, s.systemRows(ctx, to)...)
 	lk := lookOf(DailyReport, "")
 	return section{Badge: lk.Badge, Accent: lk.Accent, Heading: "Instance", Report: rows, Prompt: "Which drafts are waiting for review, and how is the system?",
 		Reason: "You get this report because you are an instance admin."}, nil

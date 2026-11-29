@@ -147,7 +147,8 @@ type Service struct {
 	now  func() time.Time
 
 	mu          sync.Mutex
-	quota       QuotaReader // for the storage warnings of the daily report; nil = none
+	quota       QuotaReader  // for the storage warnings of the daily report; nil = none
+	system      SystemReader // for the part about the server in the report of an instance admin; nil = none
 	lastCleanup time.Time
 	health      map[string]bool // check name -> ok, for WatchHealth
 	status      []CheckResult   // the last result of every check, in order, for the status card of a mail

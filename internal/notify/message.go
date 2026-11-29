@@ -324,7 +324,17 @@ func (sec section) text() string {
 		b.WriteString("Period: " + sec.Window + "\r\n")
 	}
 	for _, r := range sec.Report {
-		b.WriteString("\r\n  " + r.Label + ": " + r.Value)
+		switch {
+		case r.Head:
+			b.WriteString("\r\n\r\n  " + strings.ToUpper(r.Label))
+		case len(r.Lines) > 0:
+			b.WriteString("\r\n  " + r.Label + ":")
+			for _, l := range r.Lines {
+				b.WriteString("\r\n    " + l)
+			}
+		default:
+			b.WriteString("\r\n  " + r.Label + ": " + r.Value)
+		}
 	}
 	if len(sec.Report) > 0 {
 		b.WriteString("\r\n")
@@ -430,10 +440,13 @@ func preheader(secs []section) string {
 	}
 	if len(secs[0].Report) > 0 {
 		p := secs[0].Heading + ": "
-		for i, r := range secs[0].Report {
-			if i == 2 {
-				break
+		shown := 0
+		for _, r := range secs[0].Report {
+			if r.Head || r.Context || shown == 2 {
+				continue
 			}
+			i := shown
+			shown++
 			if i > 0 {
 				p += "; "
 			}

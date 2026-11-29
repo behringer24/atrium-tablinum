@@ -725,3 +725,84 @@ func TestInstanceAdminsAreToldOfDraftsOnlyWhenTheSpaceHasNoAdminOfItsOwn(t *test
 	}
 	told(draft(), "ada@x.de", "boss@x.de", "cora@x.de")
 }
+
+func TestReportSaysHowTheServerIsAndIsSentForALicenceThatEnds(t *testing.T) {
+	f := newFlow(t)
+	ops, err := f.spaces.CreateTeam(f.ctx, spaces.CreateParams{Slug: "ops", Name: "Operations", DefaultRole: authz.Reader})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.actor("boss@x.de")
+	_ = f.member(ops, f.actor("cora@x.de"), authz.Curator)
+	// Nothing happened: the accounts are old.
+	if _, err := f.pool.Exec(f.ctx, `UPDATE users SET created_at = now() - interval '10 days'`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Add(2 * time.Hour).UTC()
+	info := notify.SystemInfo{
+		Sections: notify.SectionsInfo{Model: "bge-m3", Total: 732, Pending: 100},
+		Tasks: []notify.TaskRun{{Name: "reembed", LastRun: now.Add(-3 * time.Minute)}, {Name: "audit_retention"},
+			{Name: "notifications", LastRun: now.Add(-time.Minute), Err: "smtp: connection refused"}},
+	}
+	far := now.AddDate(0, 0, 200)
+	info.Licence = &notify.LicenceStatus{Status: "valid", Valid: true, Summary: "Pro edition, licensed to Example GmbH", Expires: &far}
+	f.svc.SetSystem(func(context.Context) (notify.SystemInfo, error) { return info, nil })
+
+	f.clock = 2 * time.Hour
+	at := now.Add(-time.Minute).Format("15:04")
+	yes := true
+	if _, _, err := f.svc.SetSetting(f.ctx, "mail", notify.Patch{Report: &yes, ReportAt: &at}, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	again := func() {
+		t.Helper()
+		f.mails = nil
+		if _, err := f.pool.Exec(f.ctx, `UPDATE notification_settings SET report_last = now() - interval '2 days' WHERE connection = 'mail'`); err != nil {
+			t.Fatal(err)
+		}
+		f.run()
+	}
+
+	// The state of the server is no reason to send the report: with nothing to say it is not sent.
+	again()
+	if m := f.mailTo(); len(m) != 0 {
+		t.Fatalf("a report with only the state of the server is not sent: %v", keys(m))
+	}
+
+	// A licence that ends within 14 days is a reason; the mail says how the server is.
+	soon := now.AddDate(0, 0, 10)
+	info.Licence = &notify.LicenceStatus{Status: "valid", Valid: true, Summary: "Pro edition, licensed to Example GmbH", Expires: &soon}
+	again()
+	m := f.mailTo()
+	if len(m) != 1 || m["boss@x.de"] == "" {
+		t.Fatalf("only the instance admin gets it: %v", keys(m))
+	}
+	for _, want := range []string{"System", "Indexing", "632 of 732 sections embedded", "100 new waiting", "Background tasks, last run", "reembed: ",
+		"audit_retention: has not run yet", "failed: smtp: connection refused", "Licence", "licensed to Example GmbH", "The term ends on", "in 10 days"} {
+		if !strings.Contains(m["boss@x.de"], want) {
+			t.Errorf("the report lacks %q: %s", want, m["boss@x.de"])
+		}
+	}
+
+	// A licence that does not apply any more is a reason too.
+	info.Licence = &notify.LicenceStatus{Status: "expired", Valid: false, Summary: "Licence expired; the instance runs as Community"}
+	again()
+	if m := f.mailTo(); !strings.Contains(m["boss@x.de"], "Licence expired") {
+		t.Errorf("an expired licence is a reason to send: %v", keys(m))
+	}
+
+	// Far from its end it is only information, which a connection set to send empty reports includes.
+	info.Licence = &notify.LicenceStatus{Status: "valid", Valid: true, Summary: "Pro edition, licensed to Example GmbH", Expires: &far}
+	if _, _, err := f.svc.SetSetting(f.ctx, "mail", notify.Patch{ReportEmpty: &yes}, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	again()
+	m = f.mailTo()
+	if !strings.Contains(m["boss@x.de"], "Nothing to report for this period.") || !strings.Contains(m["boss@x.de"], "Valid until") || !strings.Contains(m["boss@x.de"], "Indexing") {
+		t.Errorf("an empty report still says how the server is: %v", m["boss@x.de"])
+	}
+	// The part about the server is for instance admins only.
+	if strings.Contains(m["cora@x.de"], "Indexing") || strings.Contains(m["cora@x.de"], "Licence") {
+		t.Errorf("the curator is told nothing about the server: %s", m["cora@x.de"])
+	}
+}

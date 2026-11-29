@@ -52,13 +52,16 @@ func TestMailPreview(t *testing.T) {
 	win := "27 Nov 07:00 to 28 Nov 07:00 UTC"
 	instance := section{Badge: lkr.Badge, Accent: lkr.Accent, Heading: "Instance", Window: win, Prompt: "Which drafts are waiting for review, and how is the system?",
 		Reason: "You get this report because you are an instance admin.", Report: []reportRow{
-			{"Knowledge entries", "6 new, 2 changed, 1 archived", false}, {"Skills", "1 saved, 1 published", false},
-			{"Waiting for review", "3 drafts, the oldest for 2 days", true}, {"Decisions", "4 approved, 1 returned", false},
-			{"Review date passed", "5 entries", true}, {"New accounts", "2", false}, {"Roles changed", "3", false},
-			{"Failing health checks", "embedder", true}, {"Space nearly full", "Operations: text 86 %", true}}}
+			{Label: "Knowledge entries", Value: "6 new, 2 changed, 1 archived", Alert: false}, {Label: "Skills", Value: "1 saved, 1 published", Alert: false},
+			{Label: "Waiting for review", Value: "3 drafts, the oldest for 2 days", Alert: true}, {Label: "Decisions", Value: "4 approved, 1 returned", Alert: false},
+			{Label: "Review date passed", Value: "5 entries", Alert: true}, {Label: "New accounts", Value: "2", Alert: false}, {Label: "Roles changed", Value: "3", Alert: false},
+			{Label: "Failing health checks", Value: "embedder", Alert: true}, {Label: "Space nearly full", Value: "Operations: text 86 %", Alert: true},
+			{Label: "System", Head: true}, {Label: "Indexing", Value: "632 of 732 sections embedded (86 %), 100 new waiting", Context: true},
+			{Label: "Background tasks, last run", Lines: []string{"audit_retention: 28 Nov 03:12 UTC", "index_pending: 28 Nov 21:44 UTC", "notifications: 28 Nov 21:44 UTC, failed: smtp: connection refused"}, Context: true, Alert: true},
+			{Label: "Licence", Value: "Pro edition, licensed to Example GmbH. The term ends on 10 Dec 2026 (in 12 days).", Alert: true}}}
 	spaceRep := section{Badge: lkr.Badge, Accent: lkr.Accent, Heading: "Operations", Window: win, Prompt: "Which drafts are waiting for review in Operations?",
 		Reason: "You get this report because you review drafts in this space.", Report: []reportRow{
-			{"Waiting for review", "1 draft, the oldest for 5 h", true}, {"Decisions", "2 approved", false}}}
+			{Label: "Waiting for review", Value: "1 draft, the oldest for 5 h", Alert: true}, {Label: "Decisions", Value: "2 approved", Alert: false}}}
 	quiet := section{Badge: lkr.Badge, Accent: lkr.Accent, Heading: "Personal", Window: win, Note: "Nothing to report for this period.",
 		Reason: "You get this report because you administer this space."}
 	cases := map[string]struct {
