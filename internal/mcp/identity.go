@@ -36,6 +36,12 @@ func (s *Server) description(tool string) string {
 	return s.desc[tool]
 }
 
+// ShortName returns the current short name, for the mails of the notification service.
+func (s *Server) ShortName() string {
+	short, _ := s.names()
+	return short
+}
+
 // applyNames switches to new names and renders the tool descriptions again. New connections see
 // them at once, because the tool list is built per connection.
 func (s *Server) applyNames(short, org string) {
