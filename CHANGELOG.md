@@ -4,6 +4,9 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+### Fixed
+- **Mails carry the short name the instance admin set, and say it once.** The header of a notification mail showed the product name on the left and the short name on the right, so a default instance read "Atrium" twice. The header now shows the short name only, the footer the product name ("Atrium Tablinum", `instance.product_name`). The short name was also taken from the configuration (the value of the first start), so a name changed with `admin_instance` never reached the mails, the subjects and the web hook texts; they now use the current name.
+
 ### Added
 - **Notifications respect what a person switched off for themselves.** A new table (`notification_choices`, migration 00022) holds the choices of people: everything off, one kind of notice off (the daily report as a whole), and for a waiting draft one space off. A row means off, no row means on, so nothing changes for anybody without rows. The choices are read when an event is routed and again when a notice is sent, so a choice takes effect at once. For a waiting draft the fallback to the instance admins is decided after the choices: an admin who switched the space off does not count as told. A notice about the instance admin right cannot be switched off. `admin_notifications get` counts the people who have choices (`people_with_choices`), never names them. How the choices are made is the business of the edition: the Pro edition has the tool `my_notifications`. See [docs/design/notifications.md](docs/design/notifications.md).
 

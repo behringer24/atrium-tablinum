@@ -391,7 +391,7 @@ func (sec section) text() string {
 }
 
 // mailBodies renders the plain-text and the HTML part of a mail.
-func (s *Service) mailBodies(secs []section, card *statusCard, product string) (text, html string) {
+func (s *Service) mailBodies(secs []section, card *statusCard) (text, html string) {
 	var t strings.Builder
 	for i, sec := range secs {
 		if i > 0 {
@@ -402,7 +402,7 @@ func (s *Service) mailBodies(secs []section, card *statusCard, product string) (
 	if card != nil {
 		t.WriteString(card.text())
 	}
-	t.WriteString("\r\n--\r\n" + s.opt.Instance + " · " + product + " Tablinum\r\n")
+	t.WriteString("\r\n--\r\n" + s.productName() + "\r\n")
 	rs := reasons(secs)
 	if s.opt.PersonalChoices != nil && s.opt.PersonalChoices() {
 		rs = append(rs, personalChoicesLine)
@@ -417,7 +417,7 @@ func (s *Service) mailBodies(secs []section, card *statusCard, product string) (
 		Sections          []section
 		Status            *statusCard
 		Reasons           []string
-	}{s.opt.Instance, product, preheader(secs), secs, card, rs}
+	}{s.instance(), s.productName(), preheader(secs), secs, card, rs}
 	if err := htmlMail.Execute(&h, data); err != nil {
 		return t.String(), "" // the plain-text part alone
 	}
@@ -478,17 +478,17 @@ func (s *Service) mailMessage(ctx context.Context, c Connection, u users.User, d
 	for _, d := range ds {
 		secs = append(secs, s.section(ctx, d))
 	}
-	subject := s.opt.Instance + ": " + line(ds[0], "")
+	subject := s.instance() + ": " + line(ds[0], "")
 	switch {
 	case len(ds) > 1:
-		subject = fmt.Sprintf("%s: %d notices", s.opt.Instance, len(ds))
+		subject = fmt.Sprintf("%s: %d notices", s.instance(), len(ds))
 	case secs[0].Rights != nil:
-		subject = s.opt.Instance + ": " + secs[0].Badge + " - " + secs[0].Heading
+		subject = s.instance() + ": " + secs[0].Badge + " - " + secs[0].Heading
 	case len(secs[0].Items) == 1 && !secs[0].Items[0].Gone:
 		subject += " " + secs[0].Items[0].Title
 	}
-	text, html := s.mailBodies(secs, s.statusCard(ds), "Atrium")
-	return buildMail(s.now(), s.opt.Instance, c.From, u.Email, subject, text, html), nil
+	text, html := s.mailBodies(secs, s.statusCard(ds))
+	return buildMail(s.now(), s.instance(), c.From, u.Email, subject, text, html), nil
 }
 
 // buildMail is a message with a plain-text and an HTML part (the plain text alone when html is empty).

@@ -83,7 +83,7 @@ func TestMailPreview(t *testing.T) {
 	}
 	dir := os.Getenv("ATRIUM_MAIL_PREVIEW")
 	for name, c := range cases {
-		text, html := s.mailBodies(c.secs, c.card, "Atrium")
+		text, html := s.mailBodies(c.secs, c.card)
 		if html == "" || !strings.Contains(html, c.secs[0].Heading) {
 			t.Errorf("%s: the HTML part is missing or lacks the heading", name)
 		}

@@ -65,8 +65,7 @@ var htmlMail = template.Must(template.New("mail").Parse(`<!doctype html>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;font-family:'Segoe UI',Helvetica,Arial,sans-serif;color:#1c1c1c;">
 <tr><td style="background:#1b3358;border-radius:10px 10px 0 0;padding:18px 24px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-<td style="font-size:22px;font-weight:700;color:#f4f6fa;letter-spacing:.2px;"><span style="color:#f2b441;">&#9679;</span>&nbsp; {{.Product}}</td>
-<td align="right" style="font-size:13px;color:#c8d2e4;">{{.Instance}}</td></tr></table></td></tr>
+<td style="font-size:22px;font-weight:700;color:#f4f6fa;letter-spacing:.2px;"><span style="color:#f2b441;">&#9679;</span>&nbsp; {{.Instance}}</td></tr></table></td></tr>
 <tr><td style="background:#ffffff;border-radius:0 0 10px 10px;border:1px solid #dde2ea;border-top:0;">
 {{range $i, $sec := .Sections}}{{if $i}}<div style="border-top:1px solid #e6e9ef;margin:0 24px;"></div>{{end}}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0">{{if .Rights}}<tr><td style="background:{{.Accent}};padding:22px 24px 20px 24px;">
@@ -126,7 +125,7 @@ var htmlMail = template.Must(template.New("mail").Parse(`<!doctype html>
 </div></td></tr></table>{{end}}
 </td></tr>
 <tr><td style="padding:16px 8px 0 8px;font-size:12px;line-height:1.6;color:#7a8494;text-align:center;">
-{{range .Reasons}}{{.}}<br>{{end}}{{.Instance}} &middot; {{.Product}} Tablinum</td></tr>
+{{range .Reasons}}{{.}}<br>{{end}}{{.Product}}</td></tr>
 </table></td></tr></table></body></html>
 `))
 

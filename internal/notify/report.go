@@ -176,12 +176,12 @@ func (s *Service) reportMail(ctx context.Context, c Connection, u users.User, en
 	if len(secs) == 0 || (!content && !sendEmpty) {
 		return nil, errNothingToReport
 	}
-	subject := s.opt.Instance + ": Daily report, " + end.Format("2 Jan 2006")
+	subject := s.instance() + ": Daily report, " + end.Format("2 Jan 2006")
 	if !content {
 		subject += " (nothing to report)"
 	}
-	text, html := s.mailBodies(secs, nil, "Atrium")
-	return buildMail(s.now(), s.opt.Instance, c.From, u.Email, subject, text, html), nil
+	text, html := s.mailBodies(secs, nil)
+	return buildMail(s.now(), s.instance(), c.From, u.Email, subject, text, html), nil
 }
 
 // reportSections works out what the report holds for a person, with their rights now: the instance admins get
