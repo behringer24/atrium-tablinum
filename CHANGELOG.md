@@ -4,18 +4,12 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
-### Fixed
-- **Mails carry the short name the instance admin set, and say it once.** The header of a notification mail showed the product name on the left and the short name on the right, so a default instance read "Atrium" twice. The header now shows the short name only, the footer the product name ("Atrium Tablinum", `instance.product_name`). The short name was also taken from the configuration (the value of the first start), so a name changed with `admin_instance` never reached the mails, the subjects and the web hook texts; they now use the current name.
+## [0.8.2] - 2026-11-29
 
-### Added
-- **Notifications respect what a person switched off for themselves.** A new table (`notification_choices`, migration 00022) holds the choices of people: everything off, one kind of notice off (the daily report as a whole), and for a waiting draft one space off. A row means off, no row means on, so nothing changes for anybody without rows. The choices are read when an event is routed and again when a notice is sent, so a choice takes effect at once. For a waiting draft the fallback to the instance admins is decided after the choices: an admin who switched the space off does not count as told. A notice about the instance admin right cannot be switched off. `admin_notifications get` counts the people who have choices (`people_with_choices`), never names them. How the choices are made is the business of the edition: the Pro edition has the tool `my_notifications`. See [docs/design/notifications.md](docs/design/notifications.md).
-
-## [0.8.2] - 2026-11-28
-
-A patch release for the notifications: a daily report that was missing, and fewer mails for instance admins.
+A release for the notifications: a daily report that was missing, fewer mails for instance admins, and a choice for every person of what they are told by mail.
 
 ### Upgrade notes
-- **One database migration, forward only.** 00021 adds four columns to the choices of the instance admin (`notification_settings`). The daily report is off until an instance admin switches it on for a mail connection (`admin_notifications set` with `report=true`; *"Send me the daily report through the connection mail."* shows what it looks like first). Nothing else changes before.
+- **Two database migrations, forward only.** 00021 adds four columns to the choices of the instance admin (`notification_settings`); 00022 adds the table `notification_choices` for what people switch off for themselves (no rows = nothing changes). The daily report is off until an instance admin switches it on for a mail connection (`admin_notifications set` with `report=true`; *"Send me the daily report through the connection mail."* shows what it looks like first). Nothing else changes before.
 - **Instance admins get fewer mails about waiting drafts.** Without any setting, an instance admin is now told of a waiting draft only when the space has no admin of its own (all of them then), no longer of every draft of every space. Spaces with an admin of their own tell that admin and the curators. Tell your instance admins, and name an admin in spaces where only the instance admins reviewed so far.
 
 ### Changed
@@ -26,6 +20,10 @@ A patch release for the notifications: a daily report that was missing, and fewe
 - **The report of an instance admin says how the server is:** a block "System" with how far the indexing is (sections embedded out of all, new ones waiting, sections of another model), when each background task last ran (with its error, if any) and the licence (edition, licensee, end of the term). The licence is told by the edition (a new optional hook `edition.LicenceReporter`); the Community edition has none. Only instance admins get this block. It is no reason to send the report: with nothing else to say the report is still not sent. A licence that ends within 14 days, or has ended or does not apply, is: it sends the report to the instance admins.
 - **A report with nothing in it is not sent.** Nobody gets a mail that says that nothing happened. A connection can be set to send empty reports (`report_empty`), for an admin who wants the mail as a sign that the server is alive.
 - The report is chosen apart from the events (`admin_notifications set` with `report`, `report_at` and `report_empty`, mail connections only), so it works with instant notices switched off and does not change them. `admin_notifications report` sends the report of the last 24 hours to the instance admin's own address at once, to see what it looks like. See [docs/design/notifications.md](docs/design/notifications.md) and the [guide](docs/user/05-instance-admin.md#notifications).
+- **Notifications respect what a person switched off for themselves.** A new table (`notification_choices`, migration 00022) holds the choices of people: everything off, one kind of notice off (the daily report as a whole), and for a waiting draft one space off. A row means off, no row means on, so nothing changes for anybody without rows. The choices are read when an event is routed and again when a notice is sent, so a choice takes effect at once. For a waiting draft the fallback to the instance admins is decided after the choices: an admin who switched the space off does not count as told. A notice about the instance admin right cannot be switched off. `admin_notifications get` counts the people who have choices (`people_with_choices`), never names them. How the choices are made is the business of the edition: the Pro edition has the tool `my_notifications`. See [docs/design/notifications.md](docs/design/notifications.md).
+
+### Fixed
+- **Mails carry the short name the instance admin set, and say it once.** The header of a notification mail showed the product name on the left and the short name on the right, so a default instance read "Atrium" twice. The header now shows the short name only, the footer the product name ("Atrium Tablinum", `instance.product_name`). The short name was also taken from the configuration (the value of the first start), so a name changed with `admin_instance` never reached the mails, the subjects and the web hook texts; they now use the current name.
 
 ## [0.8.1] - 2026-11-28
 
@@ -278,7 +276,10 @@ Planned work is listed in the [ROADMAP.md](ROADMAP.md).
 
 First release: MCP server in Go with spaces and roles, hybrid search (pgvector and full text), OAuth 2.1 with Google, Entra and generic OIDC, approval workflow, audit log, offboarding and a selectable embedding backend (TEI, OpenAI compatible, Bedrock). The image is published to the GitHub Container Registry.
 
-[Unreleased]: https://github.com/behringer24/atrium-tablinum/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/behringer24/atrium-tablinum/compare/v0.8.2...HEAD
+[0.8.2]: https://github.com/behringer24/atrium-tablinum/compare/v0.8.1...v0.8.2
+[0.8.1]: https://github.com/behringer24/atrium-tablinum/compare/v0.8.0...v0.8.1
+[0.8.0]: https://github.com/behringer24/atrium-tablinum/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/behringer24/atrium-tablinum/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/behringer24/atrium-tablinum/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/behringer24/atrium-tablinum/compare/v0.5.1...v0.6.0
