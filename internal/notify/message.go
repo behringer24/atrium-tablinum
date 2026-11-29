@@ -403,7 +403,11 @@ func (s *Service) mailBodies(secs []section, card *statusCard, product string) (
 		t.WriteString(card.text())
 	}
 	t.WriteString("\r\n--\r\n" + s.opt.Instance + " · " + product + " Tablinum\r\n")
-	for _, r := range reasons(secs) {
+	rs := reasons(secs)
+	if s.opt.PersonalChoices != nil && s.opt.PersonalChoices() {
+		rs = append(rs, personalChoicesLine)
+	}
+	for _, r := range rs {
 		t.WriteString(r + "\r\n")
 	}
 	var h bytes.Buffer
@@ -413,12 +417,15 @@ func (s *Service) mailBodies(secs []section, card *statusCard, product string) (
 		Sections          []section
 		Status            *statusCard
 		Reasons           []string
-	}{s.opt.Instance, product, preheader(secs), secs, card, reasons(secs)}
+	}{s.opt.Instance, product, preheader(secs), secs, card, rs}
 	if err := htmlMail.Execute(&h, data); err != nil {
 		return t.String(), "" // the plain-text part alone
 	}
 	return t.String(), h.String()
 }
+
+// personalChoicesLine is the last line of a mail when people can choose what they are told.
+const personalChoicesLine = "To change what you are told, ask your assistant: " + "\"Show my notification settings.\""
 
 // reasons are the distinct reasons why the person is told, for the footer.
 func reasons(secs []section) []string {

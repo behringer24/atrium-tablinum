@@ -130,6 +130,9 @@ type Options struct {
 	Mailer func(ctx context.Context, c Connection, to string, msg []byte) error
 	// Now replaces the clock; for tests.
 	Now func() time.Time
+	// PersonalChoices says whether the edition lets people choose what they are told; if so, a mail ends with the
+	// line how to do it. Asked for every mail.
+	PersonalChoices func() bool
 }
 
 // Service routes and delivers notices.

@@ -3,6 +3,7 @@ package notify_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -54,11 +55,12 @@ type flow struct {
 	docs    *docs.Store
 	svc     *notify.Service
 
-	mu     sync.Mutex
-	mails  []sentMail
-	hooks  []map[string]any
-	status int           // answer of the web hook
-	clock  time.Duration // how far the clock of the service is ahead of the real one
+	mu      sync.Mutex
+	mails   []sentMail
+	hooks   []map[string]any
+	status  int           // answer of the web hook
+	clock   time.Duration // how far the clock of the service is ahead of the real one
+	choices bool          // the edition lets people choose what they are told
 }
 
 func newFlow(t *testing.T) *flow {
@@ -90,6 +92,11 @@ func newFlow(t *testing.T) *flow {
 			{Name: "mail", Type: "smtp", Host: "mail.test", Port: 587, TLS: "starttls", From: "atrium@x.de"},
 		},
 		MaxWebhooks: 1, MaxMail: 1,
+		PersonalChoices: func() bool {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			return f.choices
+		},
 		Now: func() time.Time {
 			f.mu.Lock()
 			defer f.mu.Unlock()
@@ -804,5 +811,178 @@ func TestReportSaysHowTheServerIsAndIsSentForALicenceThatEnds(t *testing.T) {
 	// The part about the server is for instance admins only.
 	if strings.Contains(m["cora@x.de"], "Indexing") || strings.Contains(m["cora@x.de"], "Licence") {
 		t.Errorf("the curator is told nothing about the server: %s", m["cora@x.de"])
+	}
+}
+
+func TestWhatAPersonSwitchedOffIsNotSent(t *testing.T) {
+	f := newFlow(t)
+	ops, err := f.spaces.CreateTeam(f.ctx, spaces.CreateParams{Slug: "ops", Name: "Operations", RequireApproval: true, DefaultRole: authz.Reader})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hr, err := f.spaces.CreateTeam(f.ctx, spaces.CreateParams{Slug: "hr", Name: "Personal", RequireApproval: true, DefaultRole: authz.Reader})
+	if err != nil {
+		t.Fatal(err)
+	}
+	boss := f.actor("boss@x.de")
+	cora := f.member(ops, f.actor("cora@x.de"), authz.Curator)
+	cora = f.member(hr, cora, authz.Curator)
+	ada := f.member(ops, f.actor("ada@x.de"), authz.Admin)
+	author := f.member(ops, f.actor("anna@x.de"), authz.Author)
+	author = f.member(hr, author, authz.Author)
+	f.choose("mail", true, "", "draft_waiting", "draft_approved", "member_changed", "instance_admin_changed")
+	n := 0
+	draft := func(sp spaces.Space) map[string]string {
+		t.Helper()
+		f.mails = nil
+		n++
+		if _, err := f.docs.Store(f.ctx, author, docs.StoreParams{SpaceID: sp.ID, Title: fmt.Sprintf("Entwurf %d", n), Content: fmt.Sprintf("text %d", n), Force: true}); err != nil {
+			t.Fatal(err)
+		}
+		f.run()
+		return f.mailTo()
+	}
+	told := func(m map[string]string, who ...string) {
+		t.Helper()
+		if len(m) != len(who) {
+			t.Fatalf("told %v, want %v", keys(m), who)
+		}
+		for _, w := range who {
+			if m[w] == "" {
+				t.Fatalf("%s is not told: %v", w, keys(m))
+			}
+		}
+	}
+	off := func(u users.User, kind string, space *uuid.UUID) {
+		t.Helper()
+		if err := f.svc.SetChoice(f.ctx, u.ID, notify.Choice{Kind: kind, Space: space}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Nothing chosen: as the roles say. Ada is the admin of Operations, the instance admin is not told.
+	told(draft(ops), "ada@x.de", "cora@x.de")
+
+	// One space off, for waiting drafts only: Cora is still told in the other space.
+	off(cora.User, string(notify.DraftWaiting), &ops.ID)
+	told(draft(ops), "ada@x.de")
+	told(draft(hr), "boss@x.de", "cora@x.de") // Personal has no admin of its own: the instance admin is told too
+
+	// The only admin of a space switched it off: she does not count as the admin who sees the draft, so the
+	// instance admin is told until somebody is named (the fallback is decided after the choices).
+	off(ada.User, string(notify.DraftWaiting), nil)
+	told(draft(ops), "boss@x.de")
+	if err := f.svc.ClearChoice(f.ctx, ada.User.ID, notify.Choice{Kind: string(notify.DraftWaiting)}); err != nil {
+		t.Fatal(err)
+	}
+	told(draft(ops), "ada@x.de")
+
+	// A kind off, and everything off; the notice about the instance admin right is never switched off.
+	off(cora.User, string(notify.DraftWaiting), nil)
+	off(cora.User, notify.ChoiceAll, nil)
+	told(draft(hr), "boss@x.de")
+	f.mails = nil
+	by := boss.User.ID
+	if err := f.svc.Emit(f.ctx, f.pool, notify.Event{Kind: notify.InstanceAdminChanged, RecipientID: &cora.User.ID, ActorID: &by}); err != nil {
+		t.Fatal(err)
+	}
+	f.run()
+	if m := f.mailTo(); m["cora@x.de"] == "" {
+		t.Errorf("the notice about the instance admin right reaches a person who switched everything off: %v", keys(m))
+	}
+
+	// A choice takes effect at once, also for a notice that waits (here in a digest).
+	f.choose("mail", true, "digest", "draft_waiting")
+	if err := f.svc.ClearChoice(f.ctx, cora.User.ID, notify.Choice{Kind: notify.ChoiceAll}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.ClearChoice(f.ctx, cora.User.ID, notify.Choice{Kind: string(notify.DraftWaiting)}); err != nil {
+		t.Fatal(err)
+	}
+	f.mails = nil
+	n++
+	if _, err := f.docs.Store(f.ctx, author, docs.StoreParams{SpaceID: hr.ID, Title: fmt.Sprintf("Entwurf %d", n), Content: "wartet im Digest", Force: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Run(f.ctx); err != nil { // routed, waits for the time of the digest
+		t.Fatal(err)
+	}
+	off(cora.User, string(notify.DraftWaiting), &hr.ID)
+	f.run()
+	if m := f.mailTo(); m["cora@x.de"] != "" {
+		t.Errorf("a choice made while the notice waited was not respected: %v", keys(m))
+	}
+	if c := f.count(`SELECT count(*) FROM notification_deliveries WHERE recipient_id = $1 AND status = 'pending'`, cora.User.ID); c != 0 {
+		t.Errorf("the delivery of a notice that was switched off is dropped: %d", c)
+	}
+
+	// The daily report is switched off as a whole, and only so.
+	f.clock = 2 * time.Hour
+	at := time.Now().Add(f.clock).Add(-time.Minute).UTC().Format("15:04")
+	yes := true
+	if _, _, err := f.svc.SetSetting(f.ctx, "mail", notify.Patch{Report: &yes, ReportAt: &at}, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	report := func() map[string]string {
+		t.Helper()
+		f.mails = nil
+		if _, err := f.pool.Exec(f.ctx, `UPDATE notification_settings SET report_last = now() - interval '2 days' WHERE connection = 'mail'`); err != nil {
+			t.Fatal(err)
+		}
+		f.run()
+		return f.mailTo()
+	}
+	if m := report(); m["cora@x.de"] == "" || m["boss@x.de"] == "" {
+		t.Fatalf("the report goes to the curator and the instance admin: %v", keys(m))
+	}
+	off(cora.User, string(notify.DailyReport), nil)
+	if m := report(); m["cora@x.de"] != "" || m["boss@x.de"] == "" {
+		t.Errorf("a person who switched the report off does not get it: %v", keys(m))
+	}
+
+	// What can be chosen is checked, and only the people are counted.
+	if err := f.svc.SetChoice(f.ctx, cora.User.ID, notify.Choice{Kind: string(notify.InstanceAdminChanged)}); !errors.Is(err, notify.ErrFloor) {
+		t.Errorf("the notice about the admin right has a floor: %v", err)
+	}
+	if err := f.svc.SetChoice(f.ctx, cora.User.ID, notify.Choice{Kind: "nonsense"}); err == nil {
+		t.Errorf("an unknown kind is refused")
+	}
+	if err := f.svc.SetChoice(f.ctx, cora.User.ID, notify.Choice{Kind: string(notify.DraftApproved), Space: &ops.ID}); err == nil {
+		t.Errorf("a space can be chosen only for waiting drafts")
+	}
+	if p, _ := f.svc.ChoiceStats(f.ctx); p != 1 {
+		t.Errorf("one person has choices: %d", p)
+	}
+	if err := f.svc.ResetChoices(f.ctx, cora.User.ID); err != nil {
+		t.Fatal(err)
+	}
+	if cs, _ := f.svc.Choices(f.ctx, cora.User.ID); len(cs) != 0 {
+		t.Errorf("reset removes all choices: %v", cs)
+	}
+}
+
+func TestTheMailSaysHowToChooseOnlyWhenTheEditionLetsPeopleChoose(t *testing.T) {
+	f := newFlow(t)
+	ops, _ := f.spaces.CreateTeam(f.ctx, spaces.CreateParams{Slug: "ops", Name: "Operations", RequireApproval: true, DefaultRole: authz.Reader})
+	_ = f.member(ops, f.actor("cora@x.de"), authz.Curator)
+	author := f.member(ops, f.actor("anna@x.de"), authz.Author)
+	f.choose("mail", true, "", "draft_waiting")
+	send := func(title string) string {
+		t.Helper()
+		f.mails = nil
+		if _, err := f.docs.Store(f.ctx, author, docs.StoreParams{SpaceID: ops.ID, Title: title, Content: "text " + title, Force: true}); err != nil {
+			t.Fatal(err)
+		}
+		f.run()
+		return f.mailTo()["cora@x.de"]
+	}
+	if m := send("Eins"); m == "" || strings.Contains(m, "Show my notification settings") {
+		t.Errorf("without the feature the mail has no such line: %s", m)
+	}
+	f.mu.Lock()
+	f.choices = true
+	f.mu.Unlock()
+	if m := send("Zwei"); !strings.Contains(m, "Show my notification settings") {
+		t.Errorf("with the feature the mail says how to choose: %s", m)
 	}
 }

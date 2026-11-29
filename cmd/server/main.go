@@ -176,7 +176,7 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 				TLS: c.TLS, Username: c.Username, Password: c.Password, From: c.From})
 		}
 		notifier = notify.New(pool, userStore, checker, spaceStore, notify.Options{Enabled: true, Connections: conns,
-			Limits: func() (int, int) { return edition.NotificationLimits(ed) }, AllowPrivateNetworks: cfg.Notifications.AllowPrivateNetworks, Instance: cfg.Instance.ShortName})
+			Limits: func() (int, int) { return edition.NotificationLimits(ed) }, PersonalChoices: func() bool { return edition.PersonalChoices(ed) }, AllowPrivateNetworks: cfg.Notifications.AllowPrivateNetworks, Instance: cfg.Instance.ShortName})
 		if _, left := notifier.Connections(); len(left) > 0 {
 			log.Warn("Connections for notifications are left out: this edition uses one web hook and one SMTP connection", "left_out", left)
 		}

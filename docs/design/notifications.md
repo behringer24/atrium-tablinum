@@ -104,6 +104,19 @@ The events tell people that something happened or waits, one by one. The daily r
 - **Outbox.** The report uses the outbox: a delivery of the kind `daily_report` for each person, with the time of the report as its detail, retries and states as for the other deliveries. It is sent as a mail of its own, not merged with notices.
 - **Not in this step.** A separate figure for drafts that were submitted again, a threshold for how long a review may be overdue, other times per role or per person, and reports to a chat channel.
 
+## Personal choices
+
+A person can switch notices off for themselves. What is evaluated lives here; how the choices are made is the business of the edition that offers it (the Pro edition has a tool for it), so the table `notification_choices` is read by every build and does nothing without rows.
+
+- **A row means off, no row means on.** Nobody has a row at first, and a new kind of notice is on for everybody. A choice only reduces what a person gets: it never switches a notice on for somebody else and never gives access to anything. Who may be told is still decided by the role at the moment of sending.
+- **What can be switched off:** everything (`*`), one kind of notice (an event or `daily_report`, which goes off as a whole: there is no choice of sections), and, for a waiting draft only, one space.
+- **The floor:** a notice about the instance admin right (`instance_admin_changed`) cannot be switched off, for the person concerned and for the other instance admins. It is the signal that the power to administer everything changed hands.
+- **The fallback comes after the choices.** For a waiting draft the instance admins are told only when the space has no admin of its own. An admin who switched the space off does not count as told, so the instance admins are told until somebody who is told is named. A draft does not wait unseen only because the one admin muted it.
+- **At once, also for what waits.** The choices are read when an event is routed and again when a delivery is sent, so a choice made while a notice waits (a digest, a retry) takes effect at the send, and the delivery is dropped. The daily report is not made for a person who switched it off.
+- **Counts, never names.** `admin_notifications get` says how many people have switched something off (`people_with_choices`), not who.
+- **The line in the mail.** When the edition lets people choose, every mail ends with the line how to change what one is told ("Show my notification settings."). The Community edition does not have it.
+- Rows go with the account and with the space (foreign keys).
+
 ## Outbox and delivery
 
 Two tables are written by the changes and read by the delivery task:

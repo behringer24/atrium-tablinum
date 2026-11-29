@@ -4,6 +4,9 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+### Added
+- **Notifications respect what a person switched off for themselves.** A new table (`notification_choices`, migration 00022) holds the choices of people: everything off, one kind of notice off (the daily report as a whole), and for a waiting draft one space off. A row means off, no row means on, so nothing changes for anybody without rows. The choices are read when an event is routed and again when a notice is sent, so a choice takes effect at once. For a waiting draft the fallback to the instance admins is decided after the choices: an admin who switched the space off does not count as told. A notice about the instance admin right cannot be switched off. `admin_notifications get` counts the people who have choices (`people_with_choices`), never names them. How the choices are made is the business of the edition: the Pro edition has the tool `my_notifications`. See [docs/design/notifications.md](docs/design/notifications.md).
+
 ## [0.8.2] - 2026-11-28
 
 A patch release for the notifications: a daily report that was missing, and fewer mails for instance admins.
