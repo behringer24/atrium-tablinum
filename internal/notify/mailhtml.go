@@ -86,9 +86,10 @@ var htmlMail = template.Must(template.New("mail").Parse(`<!doctype html>
 </td></tr>{{end}}
 {{if .Report}}<tr><td style="padding:8px 24px 0 24px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #eef0f3;">
-{{range .Report}}<tr><td style="padding:10px 0;font-size:14px;color:#5b6472;border-bottom:1px solid #eef0f3;width:42%;" valign="top">{{.Label}}</td>
-<td style="padding:10px 0;font-size:14px;font-weight:600;border-bottom:1px solid #eef0f3;color:{{if .Alert}}#b7791f{{else}}#1c1c1c{{end}};" valign="top">{{.Value}}</td></tr>
-{{end}}</table></td></tr>{{end}}
+{{range .Report}}{{if .Head}}<tr><td colspan="2" style="padding:18px 0 6px 0;font-size:11px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:#7a8494;border-bottom:1px solid #eef0f3;">{{.Label}}</td></tr>
+{{else}}<tr><td style="padding:10px 0;font-size:14px;color:#5b6472;border-bottom:1px solid #eef0f3;width:42%;" valign="top">{{.Label}}</td>
+<td style="padding:10px 0;font-size:14px;font-weight:600;border-bottom:1px solid #eef0f3;color:{{if .Alert}}#b7791f{{else}}#1c1c1c{{end}};" valign="top">{{.Value}}{{range .Lines}}<div style="font-weight:400;font-size:13px;line-height:1.5;">{{.}}</div>{{end}}</td></tr>
+{{end}}{{end}}</table></td></tr>{{end}}
 {{if .Note}}<tr><td style="padding:12px 24px 0 24px;font-size:14px;color:#5b6472;">{{.Note}}</td></tr>{{end}}
 {{range .Items}}<tr><td style="padding:8px 24px 0 24px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f7f9;border-left:4px solid {{$sec.Accent}};border-radius:6px;"><tr><td style="padding:12px 14px;">
@@ -135,4 +136,10 @@ type reportRow struct {
 	Label string
 	Value string
 	Alert bool
+	// Lines are several lines under one label, in place of Value.
+	Lines []string
+	// Head is a heading between rows, not a figure.
+	Head bool
+	// Context marks a row that is only there for information: a report that holds nothing else is not sent.
+	Context bool
 }

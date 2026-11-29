@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -298,6 +299,21 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 			watch = append(watch, notify.Check{Name: hc.Name, Run: hc.Check})
 		}
 		runner.AddPeriodic(jobs.Periodic{Name: "health_watch", Every: time.Minute, Run: notifier.WatchHealth(watch)})
+		// What the daily report of an instance admin says about the server itself.
+		notifier.SetSystem(func(ctx context.Context) (notify.SystemInfo, error) {
+			var info notify.SystemInfo
+			if st, err := reembedder.Status(ctx); err == nil {
+				info.Sections = notify.SectionsInfo{Model: st.Model, Total: st.Total, Pending: st.Pending, Stale: st.Stale, Rebuild: st.Requested != nil}
+			}
+			for _, p := range runner.PeriodicStatus() {
+				info.Tasks = append(info.Tasks, notify.TaskRun{Name: p.Name, LastRun: p.LastRun, Err: p.LastErr})
+			}
+			sort.Slice(info.Tasks, func(i, j int) bool { return info.Tasks[i].Name < info.Tasks[j].Name })
+			if l, ok := edition.Licence(ed); ok {
+				info.Licence = &notify.LicenceStatus{Status: l.Status, Valid: l.Valid, Summary: l.Summary, Notice: l.Notice, Expires: l.Expires}
+			}
+			return info, nil
+		})
 	}
 	healthChecks = append(healthChecks, mcpserver.HealthCheck{Name: "notifications", Check: func(ctx context.Context) (string, error) {
 		if notifier == nil {
