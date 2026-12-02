@@ -22,6 +22,7 @@ import (
 	"github.com/behringer24/atrium-tablinum/internal/audit"
 	"github.com/behringer24/atrium-tablinum/internal/authz"
 	"github.com/behringer24/atrium-tablinum/internal/chunk"
+	"github.com/behringer24/atrium-tablinum/internal/collections"
 	"github.com/behringer24/atrium-tablinum/internal/config"
 	"github.com/behringer24/atrium-tablinum/internal/db"
 	"github.com/behringer24/atrium-tablinum/internal/docs"
@@ -195,9 +196,11 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 	// and the override applies to the next write, without a restart.
 	quotaStore := quota.New(pool, quota.Defaults{
 		Personal: quota.Limits{Documents: cfg.Spaces.Personal.MaxDocuments, Bytes: cfg.Spaces.Personal.MaxBytes,
-			Skills: cfg.Skills.PersonalMaxSkills, SkillBytes: cfg.Skills.PersonalMaxBytes, SkillVersions: cfg.Skills.MaxVersionsPerSkill},
+			Skills: cfg.Skills.PersonalMaxSkills, SkillBytes: cfg.Skills.PersonalMaxBytes, SkillVersions: cfg.Skills.MaxVersionsPerSkill,
+			Collections: cfg.Collections.PersonalMaxCollections, Objects: cfg.Collections.PersonalMaxObjects, ObjectBytes: cfg.Collections.PersonalMaxBytes},
 		Team: quota.Limits{Documents: cfg.Spaces.Team.MaxDocuments, Bytes: cfg.Spaces.Team.MaxBytes,
-			Skills: cfg.Skills.TeamMaxSkills, SkillBytes: cfg.Skills.TeamMaxBytes, SkillVersions: cfg.Skills.MaxVersionsPerSkill},
+			Skills: cfg.Skills.TeamMaxSkills, SkillBytes: cfg.Skills.TeamMaxBytes, SkillVersions: cfg.Skills.MaxVersionsPerSkill,
+			Collections: cfg.Collections.TeamMaxCollections, Objects: cfg.Collections.TeamMaxObjects, ObjectBytes: cfg.Collections.TeamMaxBytes},
 	})
 	shareOpt := share.Options{Enabled: cfg.Sharing.Enabled, MaxPerRecipient: cfg.Sharing.MaxPendingPerRecipient, MaxPerSender: cfg.Sharing.MaxPendingPerSender, Notify: emitter}
 	docStore := docs.New(pool, spaceStore, ing, docs.Options{
@@ -212,6 +215,12 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 		notifier.SetQuota(quotaStore) // for the storage warnings of the daily report
 	}
 	skillStore := skills.New(pool, spaceStore, skills.Options{AllowSelfApproval: cfg.Skills.AllowSelfApproval, Quota: quotaStore, Share: shareOpt, Notify: emitter})
+	cl := cfg.Collections
+	collectionStore := collections.New(pool, spaceStore, docStore, quotaStore, collections.Options{
+		AllowIBANFields: cl.AllowIBANFields, MaxUploadBytes: cl.MaxUploadBytes, MaxPartBytes: cl.MaxPartBytes, MaxImportRows: cl.MaxImportRows,
+		UploadLinkTTL: cl.UploadLinkTTL, ImportTTL: cl.ImportTTL, MaxPageSize: cl.MaxPageSize, MaxGroups: cl.MaxGroups,
+		QueryTimeout: cl.QueryTimeout, UndoDays: cl.UndoDays,
+	})
 	searchSvc, err := search.New(pool, emb, search.Config{
 		FTSLanguages: cfg.Search.FTSLanguages, CandidatesPerMethod: cfg.Search.CandidatesPerMethod, RRFK: cfg.Search.RRFK,
 		DefaultLimit: cfg.Search.DefaultLimit, MaxLimit: cfg.Search.MaxLimit, HNSWEfSearch: cfg.Search.HNSWEfSearch,
@@ -247,6 +256,18 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 		if n > 0 {
 			log.Info("Expired handoffs deleted", "count", n)
 		}
+		return err
+	}})
+	// Imports that were not committed in time, and the states kept to undo a migration of a collection.
+	runner.AddPeriodic(jobs.Periodic{Name: "collection_cleanup", Every: time.Hour, Run: func(ctx context.Context) error {
+		n, err := collectionStore.PurgeImports(ctx)
+		if n > 0 {
+			log.Info("Expired imports deleted", "count", n)
+		}
+		if err != nil {
+			return err
+		}
+		_, err = collectionStore.PurgeBackups(ctx)
 		return err
 	}})
 	if days := cfg.Spaces.Personal.RetentionDaysAfterOffboarding; days > 0 {
@@ -323,7 +344,7 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 	}})
 	mcpSrv := mcpserver.New(
 		mcpserver.Deps{
-			Users: userStore, Spaces: spaceStore, Docs: docStore, Skills: skillStore, Quota: quotaStore, Edition: ed, Search: searchSvc, Checker: checker,
+			Users: userStore, Spaces: spaceStore, Docs: docStore, Skills: skillStore, Collections: collectionStore, Quota: quotaStore, Edition: ed, Search: searchSvc, Checker: checker,
 			Pool: pool, Jobs: runner, Reembed: reembedder, EmbeddingModel: cfg.Embedding.Model, EmbeddingDimensions: cfg.Embedding.Dimensions,
 			SupportConfig: cfg.SupportSummary(),
 			Health:        healthChecks, Notify: notifier,
@@ -409,6 +430,7 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 	mux.Handle("GET /favicon.ico", icon.Handler())
 	mux.Handle("GET /skills/export/{space}/{name}", mcpSrv.SkillExportHandler(verifier, resourceMetadataURL))
 	mux.Handle("GET /export/{token}", mcpSrv.ExportHandler())
+	mux.Handle("POST /import/{token}", mcpSrv.ImportHandler())
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	mux.Handle("GET /readyz", readiness(log, func(ctx context.Context) error {
 		if err := pool.Ping(ctx); err != nil {

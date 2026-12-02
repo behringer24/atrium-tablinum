@@ -76,7 +76,8 @@ func (s *Store) writableSpace(ctx context.Context, a Actor, id uuid.UUID) (space
 	if err != nil {
 		return spaces.Space{}, role, ErrNotFound
 	}
-	if sp.Archived {
+	// A collection holds records, not entries; its description is written by package collections.
+	if sp.Archived || sp.IsCollection() {
 		return spaces.Space{}, role, ErrNotFound
 	}
 	if role < authz.Author {

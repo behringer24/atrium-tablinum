@@ -1,13 +1,20 @@
 # Variant B with an existing Caddy. Caddy obtains the certificate itself.
 # In config.yaml: instance.trusted_proxies = address of Caddy (e.g. ["127.0.0.1"]).
 knowledge.example.com {
+	# One-time upload links of import_objects carry a whole CSV file (collections.max_upload_bytes);
+	# every other request stays small.
+	@import path /import/*
+	@other not path /import/*
+	request_body @import {
+		max_size 100MB
+	}
+	request_body @other {
+		max_size 2MB
+	}
 	reverse_proxy 127.0.0.1:8080 {
 		flush_interval -1
 		transport http {
 			read_timeout 1h
 		}
-	}
-	request_body {
-		max_size 2MB
 	}
 }

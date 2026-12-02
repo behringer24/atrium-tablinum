@@ -21,6 +21,7 @@ import (
 	"github.com/behringer24/atrium-tablinum/internal/allowlist"
 	"github.com/behringer24/atrium-tablinum/internal/audit"
 	"github.com/behringer24/atrium-tablinum/internal/authz"
+	"github.com/behringer24/atrium-tablinum/internal/collections"
 	"github.com/behringer24/atrium-tablinum/internal/docs"
 	"github.com/behringer24/atrium-tablinum/internal/edition"
 	"github.com/behringer24/atrium-tablinum/internal/embed"
@@ -81,6 +82,8 @@ type Deps struct {
 	Docs   *docs.Store
 	// Skills serves the skill tools; nil = no skill registry.
 	Skills *skills.Store
+	// Collections serves the collection tools; nil = no collections.
+	Collections *collections.Store
 	// Edition is the edition of the running build, shown by server_info; nil = Community.
 	Edition edition.Running
 	// Quota serves admin_quotas and the usage shown to space admins; nil = not managed.
@@ -391,6 +394,7 @@ func translate(tool string, err error) error {
 	case errors.Is(err, docs.ErrNotFound), errors.Is(err, spaces.ErrNotFound), errors.Is(err, users.ErrNotFound), errors.Is(err, skills.ErrNotFound):
 		return errors.New("not found")
 	case errors.Is(err, docs.ErrForbidden), errors.Is(err, docs.ErrQuota), errors.Is(err, docs.ErrConflict),
+		errors.Is(err, collections.ErrInvalid), errors.Is(err, collections.ErrUploadGone),
 		errors.Is(err, docs.ErrNeedsApproval), errors.Is(err, docs.ErrOwnDraft), errors.Is(err, docs.ErrRule), errors.Is(err, docs.ErrManaged), errors.Is(err, ingest.ErrInvalid), errors.Is(err, ingest.ErrTooLarge),
 		errors.Is(err, search.ErrInvalid), errors.Is(err, errUser), errors.Is(err, errNoPermission),
 		errors.Is(err, spaces.ErrInvalid), errors.Is(err, spaces.ErrSlugTaken), errors.Is(err, spaces.ErrNotTeam),

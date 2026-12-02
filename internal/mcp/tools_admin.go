@@ -152,7 +152,7 @@ type spaceMembersOut struct {
 }
 
 func (s *Server) spaceMembers(ctx context.Context, c *call, in spaceRef) (spaceMembersOut, error) {
-	sp, err := s.adminSpace(ctx, c.Actor, in.Space)
+	sp, err := s.memberSpace(ctx, c.Actor, in.Space)
 	if err != nil {
 		return spaceMembersOut{}, err
 	}
@@ -210,7 +210,7 @@ func (s *Server) spaceAddMember(ctx context.Context, c *call, in addMemberIn) (m
 	if err != nil {
 		return messageOut{}, err
 	}
-	sp, err := s.adminSpace(ctx, c.Actor, in.Space)
+	sp, err := s.memberSpace(ctx, c.Actor, in.Space)
 	if err != nil {
 		return messageOut{}, err
 	}
@@ -238,7 +238,7 @@ func (s *Server) spaceRemoveMember(ctx context.Context, c *call, in removeMember
 	if !in.Confirm {
 		return messageOut{}, userErr("Removing needs a confirmation: ask the user and then call again with confirm=true.")
 	}
-	sp, err := s.adminSpace(ctx, c.Actor, in.Space)
+	sp, err := s.memberSpace(ctx, c.Actor, in.Space)
 	if err != nil {
 		return messageOut{}, err
 	}

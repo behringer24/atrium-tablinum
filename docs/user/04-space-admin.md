@@ -1,6 +1,6 @@
 # Atrium for space admins
 
-A **space admin** looks after one team space: who belongs to it and with which role, and the last line of decisions that curators cannot take (lifting a skill block, deleting for good). This guide assumes you know the guides for [everyday use](01-user.md), [authors](02-author.md) and [curators](03-curator.md): a space admin has every right of a curator in the space.
+A **space admin** looks after one team space: who belongs to it and with which role, its collections of structured records, and the last line of decisions that curators cannot take (lifting a skill block, deleting for good). This guide assumes you know the guides for [everyday use](01-user.md), [authors](02-author.md) and [curators](03-curator.md): a space admin has every right of a curator in the space.
 
 Do not confuse the two admin roles. A **space admin** manages **one** space. An **instance admin** runs the whole Atrium instance, counts as admin in every team space and has the `admin_*` tools ([guide 5](05-instance-admin.md)). Some settings of your space can only be changed by an instance admin; the table below says which.
 
@@ -12,6 +12,7 @@ Do not confuse the two admin roles. A **space admin** manages **one** space. An 
 - [Spaces below other spaces (Pro)](#spaces-below-other-spaces-pro)
 - [Lifting blocks and deleting](#lifting-blocks-and-deleting)
 - [Taking a space's knowledge out](#taking-a-spaces-knowledge-out)
+- [Collections](#collections)
 - [Settings only instance admins change](#settings-only-instance-admins-change)
 - [Daily and periodic workflows](#daily-and-periodic-workflows)
 - [Troubleshooting](#troubleshooting)
@@ -28,6 +29,8 @@ Do not confuse the two admin roles. A **space admin** manages **one** space. An 
 | Arrange spaces below each other (`admin_space_parent`, Pro) | yes, in spaces you administer | yes |
 | Lift a skill block (`unblock_skill`) | yes | yes |
 | Delete entries for good (`delete_knowledge`) | yes | yes |
+| Create collections, change their settings and fields, undo a migration, archive and delete them (`manage_collection`) | yes | yes |
+| Mark a text field of a collection for IBANs | yes, once an instance admin switched IBAN fields on | yes, likewise |
 | Delete skills (`delete_skill`) | no | yes |
 | Publish skills of risk class C | no | yes |
 | Create a space, change its name, description, approval requirement or default role | no | yes (`admin_create_space`, `admin_update_space`) |
@@ -39,7 +42,7 @@ Do not confuse the two admin roles. A **space admin** manages **one** space. An 
 
 A space admin only sees their own space(s) in the member tools. Spaces they do not administer are reported as "not found". The member tools (`space_members`, `space_add_member`, `space_remove_member`) are in everybody's tool list, in a short form for those who are no space admin; without the role a call is refused.
 
-`space_members` also shows the **limits and the current usage** of the space (entries, bytes, skills, skill bytes and versions per skill, with the source of each limit). Limits are set by instance admins; if your space is about to run into one, ask for it to be raised.
+`space_members` also shows the **limits and the current usage** of the space (entries, bytes, skills, skill bytes and versions per skill, and for its collections the number of collections, records and their bytes, with the source of each limit). Limits are set by instance admins; if your space is about to run into one, ask for it to be raised.
 
 ## Members, roles and groups
 
@@ -119,17 +122,147 @@ As admin of a space you can export everything in it as Markdown files, for a cop
 The assistant answers with a link that works for **ten minutes and only once**. You open it in your browser; there is nothing to install. The ZIP file holds a folder per space, one Markdown file per entry and an `index.md` that lists them. It follows the [Open Knowledge Format](https://github.com/GoogleCloudPlatform/open-knowledge-format) (OKF, version 0.2), so tools that read that format can use it; what only Atrium knows is under the key `atrium` in each header, including the references to the originals (`origins`) of an entry.
 
 - **What is in it:** every entry of the space in every state: approved, draft, returned and archived, each with its title, type, tags, state, author, responsible person, review date and version in a header. The `status` field says whether the entry was approved (`stable`), still a draft (`draft`) or archived (`deprecated`); the exact state is under `atrium`.
-- **What is not:** the history of earlier versions, handoffs and skills (export a skill with its own ZIP, see [Skills](../skills.md)), and personal spaces. Nobody can export someone else's personal space.
+- **What is not:** the history of earlier versions, handoffs and skills (export a skill with its own ZIP, see [Skills](../skills.md)), collections (there is no export of collections yet), and personal spaces. Nobody can export someone else's personal space.
 - **Who may:** admins of the space and instance admins. Curators, authors and readers cannot, and the assistant does not tell them whether the space exists.
 - **Trace:** every export is in the audit log with the space and the number of entries, never the content.
 - **Treat the file like the space itself.** It contains drafts and archived entries that not every reader of the space could see. Keep it where only the right people can open it.
+
+## Collections
+
+A **collection** is a named set of records with typed fields that assistants query exactly: complete lists, counts and sums instead of the best search hits. Typical collections are partner profiles, an IT inventory, software licences, products, locations or suppliers, kept next to the entries that explain them. A collection is not a CRM, an ERP or an SQL console; it is the structured part of the space's knowledge. How people use collections is in the [everyday-use guide](01-user.md#collections-exact-lists-counts-and-sums), how authors fill them in the [author guide](02-author.md#writing-records-in-collections), and the full reference is [Collections](../collections.md).
+
+As admin of a space you create its collections and decide their structure. In your personal space you are the admin as well, so everything here also applies to your own collections there.
+
+### Rights
+
+A collection belongs to exactly one space and takes its rights from there:
+
+| | Reader | Author | Curator | Admin of the space |
+|---|---|---|---|---|
+| Find the collection, see its fields, query and aggregate its records | yes | yes | yes | yes |
+| Add, change and delete records, import | no | yes¹ | yes¹ | yes |
+| Create a collection, change its settings and fields, undo a migration, archive, delete | no | no | no | yes |
+
+¹ Not in a collection that only admins write (see [Who writes](#who-writes-authors-or-admins-only)).
+
+- **Instance admins** count as admins of every team space and so of its collections. They never see a collection in a personal space.
+- **In the Community edition a collection has exactly the members and roles of its space.** To give other people access to a collection than to its space, put it into a space of its own. The member tools refuse a collection and point to its space.
+- **Archiving the space** hides its collections as well. The roles are checked on every call.
+
+### Creating a collection
+
+Describe what the collection is for and let your assistant propose the fields before it creates anything:
+
+*"Create a collection 'partners' in the Sales space for our partner companies: partner number as the key, company name, country as ISO code, status (active, paused, ended), annual revenue in EUR (net, last full business year), account manager, industries as a list. Show me the schema first."* (`manage_collection` with `create`)
+
+- **The description** becomes a document of its own that `search_knowledge` finds; the records are not part of the search. Write what the data means, where it comes from, how current and complete it is and what it leaves out: *"Partner master data from the contract files, kept by Sales Operations and updated monthly; revenue only for partners with a contract of at least one year."* Assistants read it to decide whether the collection answers a question and to say how far a number goes.
+- **The slug** is the short name in the address, taken from the name unless you give one.
+- **Who writes:** see below. You change name, description and this setting later with `update`.
+- **Limits:** by default a team space holds up to 50 collections with 1,000,000 records and 1 GB together, and a record holds at most 256 KB. An instance admin can change the limits of your space.
+
+### Designing the fields
+
+A collection has at most 300 fields. Field names use `a-z`, `0-9` and `_` and start with a letter; `id`, `key`, `revision`, `extra`, `and`, `or`, `not` and the time stamp names (`created_at`, `created_by`, `updated_at`, `updated_by`) are reserved.
+
+| Type | For | Notes |
+|---|---|---|
+| `text` | names, codes, notes | `max_length` (default 20,000 characters) |
+| `integer` | whole numbers | up to 2⁵³ |
+| `number` | amounts, measurements | exact decimal, up to 30 digits; sums and averages are exact |
+| `date` | days, as `YYYY-MM-DD` | filters understand `today`, `today+90`, `today-30` |
+| `boolean` | yes or no | |
+| `choice` | one value of a fixed list (`choices`) | up to 500 values |
+| `list` | several texts, such as industries or tags | up to 1,000 items |
+
+Every field can have a `description` (what it means, for example *net revenue of the last full business year*), a `unit` (`EUR`, `kg`) and `required`. Hints for imports: `date_formats` (for example `DD.MM.YYYY`), `decimal_comma` (reads `1.234,56`), `list_separator` (default `;`) and `aliases` (other column names, for example `Firma` for `company_name`).
+
+Good practice:
+
+- **Descriptions and units are what the assistant reads** to pick the right field and to explain a number. Say the currency, net or gross, the period.
+- **Make a field required only when it is always known.** A required field refuses every record without it, in imports too. Missing values are reported honestly anyway (`missing`).
+- **Prefer `choice` to free text** for status and categories, so that counts per status work.
+- **Amounts in several currencies:** Atrium does not convert. Add a currency field and say in the descriptions that sums must be grouped by it.
+- **No nested objects.** The contact persons of a partner belong into a collection of their own, or into a text field; there are no relations or joins between collections.
+- **No secrets.** Passwords, keys, tokens, card numbers and IBANs are refused in every value (see [IBAN fields](#iban-fields) for the one exception).
+
+### Key, normalisation and compare fields
+
+A **key** of up to three fields (text, integer, date or choice, all required) identifies a record: a write or an import with a key that exists changes that record instead of adding one. Before keys are compared they are normalised by the steps you choose per key field (`normalize`):
+
+| Step | Effect |
+|---|---|
+| `trim` | white space at both ends removed, runs inside collapsed (always, when no step is given) |
+| `case` | upper and lower case are the same |
+| `unicode` | compatible Unicode forms are the same |
+| `separators` | spaces, `-`, `.`, `/`, `_` are removed |
+| `leading_zeros` | leading zeros of every run of digits are removed |
+
+With `trim`, `case` and `separators`, *P-10042*, *p10042* and *P 10042* are the same partner. The value stays as it was written; the normalised key is unique, and the database enforces it.
+
+**Without a key** a record is found only by its ID, and writes and imports only add records. Name up to five **compare fields** then, for example company name and city: a new record whose compare values are the same as those of an existing record (ignoring case, white space, Unicode forms and separators) is reported as a likely duplicate and saved only when the user confirms.
+
+A key can be added later. It is a schema change like the others and is applied only when every record has a unique key.
+
+### Who writes: authors or admins only
+
+Records have no drafts and no review: what is written is visible to every reader at once. So that a space with mandatory approval keeps its rule, a new collection takes its setting from the space: **where approval is mandatory, only admins write records** (`admins_only`); elsewhere authors and curators do. You can change it either way:
+
+- *"Let authors maintain the collection 'laptops'."* (`update` with `admins_only=false`), for example for an inventory in a space whose articles need approval;
+- *"Only admins may write the collection 'partners'."* (`admins_only=true`), for master data that few people should change.
+
+Everybody sees the setting in `list_collections` and `describe_collection` (`writes_by`). Each change is in the audit log.
+
+### Changing the schema
+
+A schema change always sends the complete new field list: your assistant takes the current one from `describe_collection`, changes what you say and shows you the result. Atrium compares it with the current schema:
+
+- **Widening** applies at once and touches no record: a new optional field, another choice, a field that is no longer required, `integer` to `number`, new descriptions, units and import hints.
+- **Everything else migrates the records:** a changed type, a removed or renamed field, fewer choices, a new required field, a changed key or compare fields. Atrium first reports what would happen (a dry run): how many records change, which values move to extra, which come back from extra, and which records would not fit. It applies the change only after you confirmed (`confirm=true`), and only when every record fits. The migration runs in one transaction while writes wait. Every schema version is kept.
+
+Say how values move:
+
+| Instruction | You say | Stored as |
+|---|---|---|
+| `renames` | *"Rename firma to company_name."* | `{"firma": "company_name"}` |
+| `value_maps` | *"Map Aktiv and A to active."* | `{"status": {"Aktiv": "active", "A": "active"}}`, applied before converting |
+| `defaults` | *"Records without a country get DE."* | `{"country": "DE"}` |
+| `from_extra` | *"Take the imported column Branche into the new field industry."* | `{"industry": "Branche"}` |
+
+A value that cannot be converted goes to extra with the reason, and a removed field goes to extra as a whole: nothing is lost. If records would not fit (a new required field without a value, say), nothing changes; give a default or a value map, keep the field optional, or fix those records first.
+
+**From unsorted data to a clean schema**, the usual way:
+
+1. Create the collection with the fields you are sure of.
+2. Have the spreadsheet imported. Unknown columns and values that do not fit go to extra, and the import check proposes fields for those columns (a type and, for few distinct values, the choices).
+3. Look at what went to extra: `describe_collection` counts it per name.
+4. *"Add the field industry as a choice of the proposed values and take the values over from the column Branche."* Read the dry run and confirm.
+
+### Undoing a migration
+
+*"Undo the last schema change of partners."* (`manage_collection` with `undo`) The last migration can be undone for 14 days, as long as no record was added, changed or deleted since and no other schema change followed. `describe_collection` tells you whether it is still possible (`undo_available`). A widening change touched no record and has nothing to undo; change the schema again instead.
+
+### Archiving and deleting a collection
+
+- **Archive** (`archive`, *"Archive the collection laptops-2025."*): the collection disappears for everybody except those who manage it, and nobody queries or writes it any more. Its records stay, and `unarchive` brings it back. Archived collections are listed with *"Show the archived collections of Sales."*
+- **Delete** (`delete`, after your confirmation): removes the collection and all its records for good. It cannot be undone. Use it for a collection created by mistake or data that must not be kept; archive in all other cases.
+- Single records are deleted with `write_objects`, by you or by the authors; that is for good too.
+- A team space that still holds a collection cannot be deleted. Moving a collection to another space is not possible yet.
+
+### IBAN fields
+
+Every value is checked like the text of an entry: passwords, keys, tokens, card numbers and IBANs are refused, in the fields and in extra. For the bank details of partners you can mark one text field as an **IBAN field** (`allow_iban`), but only when an instance admin has switched IBAN fields on for the instance (`collections.allow_iban_fields`, off by default). IBANs are then accepted in that field only; everywhere else, and card numbers and credentials anywhere, stay refused. The mark is a check of values, not a right: everybody who reads the collection reads the field. For bank details, consider a collection in a space of its own with few members.
+
+### Personal data in collections
+
+Collections often hold personal data, contact persons for example. The rules for entries apply: what an assistant reads goes to the provider of that assistant, and a collection is no place for special categories of personal data without a decision of your organisation. A query sends only the fields it selects and an aggregate only the sums. The descriptions are indexed for the search, the records are not. The audit log records who wrote, imported or changed the schema of which collection, with counts, never values. To remove personal data on request, delete the record or set the field to nothing (`write_objects`).
 
 ## Settings only instance admins change
 
 Ask an instance admin when you need to:
 
 - create a new space, rename it, change its description (the description appears in assistants' instructions, so keep it short and clear),
-- raise or lower the **storage limits** of the space (`admin_quotas`, effective at once),
+- raise or lower the **storage limits** of the space (`admin_quotas`, effective at once), including the number of collections, records and their bytes,
+- switch **IBAN fields** on for the instance, so that you can mark a field of a collection for bank details,
 - switch **approval** on or off for the space,
 - set the **default role** for everybody logged in (reader or author) or remove it,
 - archive or restore the space,
@@ -168,7 +301,14 @@ Ask an instance admin when you need to:
 3. Decide with the author and curators how to fix it, and who reviews the new version.
 4. Only then unblock or accept the new version.
 
-**Deleting data on request (data protection).** If someone asks for personal data to be removed from the space, find the entry, check it, and delete it for good (`delete_knowledge`). Record the request in your own process; the audit log keeps the action and the title of the entry, not its content, so keep personal data out of titles.
+**Setting up a collection.**
+1. Agree with the team what the collection is for, where the data comes from and who keeps it current.
+2. Let the assistant draft the fields from a sample of the data: *"Here are ten rows of our licence list. Propose a schema for a collection 'licences' in IT, with a key, and show it to me."* Check the descriptions, units, the key and which fields are really required.
+3. Decide who writes (`admins_only`) and create it.
+4. Have the first data imported leniently, look at what went to extra, and add the fields it needs with `from_extra`.
+5. Tell the team that it exists and what it answers; the description makes it findable.
+
+**Deleting data on request (data protection).** If someone asks for personal data to be removed from the space, find the entry, check it, and delete it for good (`delete_knowledge`). For a record in a collection, delete the record or empty the field (`write_objects`). Record the request in your own process; the audit log keeps the action and the title of the entry, not its content, so keep personal data out of titles.
 
 ## Troubleshooting
 
@@ -182,6 +322,11 @@ Ask an instance admin when you need to:
 | Unblocking did not make the skill available | The version is *approved*, not published. A curator must publish it again |
 | Role changes seem not to apply | They apply to the next request. Check `space_members`, and look for roles the person has through a group or the default role |
 | A person has access but is not among the `members` (Pro) | The space sits below another one and inherits the entry from there: look under `inherited_members` in `space_members` |
+| You try to add a member to a collection | A collection has the members and roles of its space. Add the person to the space, or put the collection into a space of its own |
+| A schema change says that records would not fit | Nothing changed. Give `defaults` or `value_maps`, keep the field optional, or correct those records first |
+| "IBAN fields are switched off on this instance" | Ask an instance admin to switch `collections.allow_iban_fields` on, or keep bank details out of the collection |
+| "There is no migration to undo" or "records were added, changed or deleted since" | Undo works only for the last migration, within 14 days, while no record changed. Change the schema again instead |
+| "Too many collections" or "too many records" | The limit of the space is reached. Delete or archive what is no longer needed (archived collections still count), or ask an instance admin to raise it |
 
 ## FAQ
 
@@ -214,3 +359,13 @@ Ask an instance admin when you need to:
 **Can I keep one person of the space above out of my space?** Not by name. Switch the inheritance off for your space and add the people who belong there. See [Atrium Pro](../pro/pro-edition.md#spaces-below-other-spaces).
 
 **Can a group be admin?** Yes, but prefer named people for admin and curator so that responsibility is clear.
+
+**Can a collection have other members than its space?** No. In the Community edition a collection has exactly the members and roles of its space. To show a collection to other people, put it into a space of its own.
+
+**Can I restrict a field or some records to a few people?** No. There are no rights per field or per record; everybody who reads the collection reads all of it. Keep sensitive data in a collection of a space with few members.
+
+**Can a schema change lose data?** No. Values that cannot be converted and removed fields go to extra with the reason, a migration needs your confirmation after a dry run, and the last one can be undone for 14 days while no record changed.
+
+**Can I export a collection or keep it in sync with our CRM?** Not yet. There is no export of collections, and no synchronisation with a CRM or ERP: data comes in by hand, through the chat or from a file.
+
+**Why can authors not write in my new collection?** In a space where approval is mandatory, a new collection is written by admins only. Open it to authors with `admins_only=false` if that is what you want.

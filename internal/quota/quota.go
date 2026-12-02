@@ -22,6 +22,11 @@ type Limits struct {
 	Skills        int   // skills in the space
 	SkillBytes    int64 // bytes of skill files in the space, all versions
 	SkillVersions int   // versions of one skill
+	// Collections, Objects and ObjectBytes count all collections of the space together: how many
+	// there are, how many records they hold and how large these are.
+	Collections int
+	Objects     int
+	ObjectBytes int64
 }
 
 // Defaults are the limits from config.yaml, one set for personal and one for team spaces.
@@ -37,8 +42,8 @@ const (
 	User            Scope = "user"             // the personal space of one user
 )
 
-// Fields name the five limits in the order they are shown.
-var Fields = []string{"documents", "bytes", "skills", "skill_bytes", "skill_versions"}
+// Fields name the limits in the order they are shown.
+var Fields = []string{"documents", "bytes", "skills", "skill_bytes", "skill_versions", "collections", "objects", "object_bytes"}
 
 // Overrides are the values stored for one scope. Nil inherits from the next level.
 type Overrides struct {
@@ -47,6 +52,9 @@ type Overrides struct {
 	Skills        *int64
 	SkillBytes    *int64
 	SkillVersions *int64
+	Collections   *int64
+	Objects       *int64
+	ObjectBytes   *int64
 }
 
 func (o *Overrides) slot(name string) **int64 {
@@ -61,6 +69,12 @@ func (o *Overrides) slot(name string) **int64 {
 		return &o.SkillBytes
 	case "skill_versions":
 		return &o.SkillVersions
+	case "collections":
+		return &o.Collections
+	case "objects":
+		return &o.Objects
+	case "object_bytes":
+		return &o.ObjectBytes
 	}
 	return nil
 }
@@ -82,10 +96,13 @@ type Resolved struct {
 
 // Usage is what a space holds.
 type Usage struct {
-	Documents  int   `json:"documents"`
-	Bytes      int64 `json:"bytes"`
-	Skills     int   `json:"skills"`
-	SkillBytes int64 `json:"skill_bytes"`
+	Documents   int   `json:"documents"`
+	Bytes       int64 `json:"bytes"`
+	Skills      int   `json:"skills"`
+	SkillBytes  int64 `json:"skill_bytes"`
+	Collections int   `json:"collections"`
+	Objects     int   `json:"objects"`
+	ObjectBytes int64 `json:"object_bytes"`
 }
 
 type Store struct {
@@ -99,9 +116,9 @@ func New(pool *pgxpool.Pool, def Defaults) *Store { return &Store{pool: pool, de
 func (s *Store) ConfigDefaults() Defaults { return s.def }
 
 func scan(row pgx.Row) (Overrides, bool, error) {
-	var d, sk, v *int32
-	var b, sb *int64
-	err := row.Scan(&d, &b, &sk, &sb, &v)
+	var d, sk, v, c, ob *int32
+	var b, sb, obb *int64
+	err := row.Scan(&d, &b, &sk, &sb, &v, &c, &ob, &obb)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Overrides{}, false, nil
 	}
@@ -115,10 +132,11 @@ func scan(row pgx.Row) (Overrides, bool, error) {
 		x := int64(*p)
 		return &x
 	}
-	return Overrides{Documents: conv(d), Bytes: b, Skills: conv(sk), SkillBytes: sb, SkillVersions: conv(v)}, true, nil
+	return Overrides{Documents: conv(d), Bytes: b, Skills: conv(sk), SkillBytes: sb, SkillVersions: conv(v),
+		Collections: conv(c), Objects: conv(ob), ObjectBytes: obb}, true, nil
 }
 
-const rawSQL = `SELECT documents, bytes, skills, skill_bytes, skill_versions FROM quotas WHERE scope = $1 AND scope_id = $2`
+const rawSQL = `SELECT documents, bytes, skills, skill_bytes, skill_versions, collections, objects, object_bytes FROM quotas WHERE scope = $1 AND scope_id = $2`
 
 // Raw returns the overrides stored for a scope; ok is false if there is none.
 func (s *Store) Raw(ctx context.Context, scope Scope, id uuid.UUID) (Overrides, bool, error) {
@@ -173,6 +191,9 @@ func (s *Store) Resolve(ctx context.Context, sp spaces.Space) (Resolved, error) 
 	r.Skills = int(resolve("skills", int64(base.Skills)))
 	r.SkillBytes = resolve("skill_bytes", base.SkillBytes)
 	r.SkillVersions = int(resolve("skill_versions", int64(base.SkillVersions)))
+	r.Collections = int(resolve("collections", int64(base.Collections)))
+	r.Objects = int(resolve("objects", int64(base.Objects)))
+	r.ObjectBytes = resolve("object_bytes", base.ObjectBytes)
 	return r, nil
 }
 
@@ -192,12 +213,14 @@ func (s *Store) ResolveDefault(ctx context.Context, scope Scope) (Resolved, erro
 // override so that the field inherits again, nil leaves it as it is.
 type Patch struct {
 	Documents, Bytes, Skills, SkillBytes, SkillVersions *int64
+	Collections, Objects, ObjectBytes                   *int64
 }
 
 // Get returns the new value of a field (nil = unchanged).
 func (p Patch) Get(name string) *int64 {
 	return map[string]*int64{"documents": p.Documents, "bytes": p.Bytes, "skills": p.Skills,
-		"skill_bytes": p.SkillBytes, "skill_versions": p.SkillVersions}[name]
+		"skill_bytes": p.SkillBytes, "skill_versions": p.SkillVersions,
+		"collections": p.Collections, "objects": p.Objects, "object_bytes": p.ObjectBytes}[name]
 }
 
 // Set applies a patch to the overrides of a scope and returns the overrides before and after.
@@ -242,11 +265,13 @@ func (s *Store) Set(ctx context.Context, scope Scope, id uuid.UUID, p Patch, by 
 	if after == (Overrides{}) {
 		_, err = tx.Exec(ctx, `DELETE FROM quotas WHERE scope = $1 AND scope_id = $2`, string(scope), id)
 	} else {
-		_, err = tx.Exec(ctx, `INSERT INTO quotas (scope, scope_id, documents, bytes, skills, skill_bytes, skill_versions, updated_by, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
+		_, err = tx.Exec(ctx, `INSERT INTO quotas (scope, scope_id, documents, bytes, skills, skill_bytes, skill_versions, collections, objects, object_bytes, updated_by, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
 			ON CONFLICT (scope, scope_id) DO UPDATE SET documents = EXCLUDED.documents, bytes = EXCLUDED.bytes, skills = EXCLUDED.skills,
-			  skill_bytes = EXCLUDED.skill_bytes, skill_versions = EXCLUDED.skill_versions, updated_by = EXCLUDED.updated_by, updated_at = now()`,
-			string(scope), id, after.Documents, after.Bytes, after.Skills, after.SkillBytes, after.SkillVersions, updatedBy)
+			  skill_bytes = EXCLUDED.skill_bytes, skill_versions = EXCLUDED.skill_versions, collections = EXCLUDED.collections,
+			  objects = EXCLUDED.objects, object_bytes = EXCLUDED.object_bytes, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+			string(scope), id, after.Documents, after.Bytes, after.Skills, after.SkillBytes, after.SkillVersions,
+			after.Collections, after.Objects, after.ObjectBytes, updatedBy)
 	}
 	if err != nil {
 		return before, after, err
@@ -267,5 +292,25 @@ FROM documents WHERE space_id = $1 AND status <> 'archived' AND (expires_at IS N
 SELECT (SELECT count(*) FROM skills WHERE space_id = $1),
        COALESCE((SELECT sum(r.size) FROM skill_resources r JOIN skill_versions v ON v.id = r.version_id
                  JOIN skills k ON k.id = v.skill_id WHERE k.space_id = $1), 0)`, space).Scan(&u.Skills, &u.SkillBytes)
+	if err != nil {
+		return u, err
+	}
+	u.Collections, u.Objects, u.ObjectBytes, err = CollectionUsage(ctx, s.pool, space)
 	return u, err
+}
+
+// Querier is what CollectionUsage reads with: a pool or a transaction.
+type Querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// CollectionUsage counts the collections below a space, their records and the size of these
+// (data and extra together).
+func CollectionUsage(ctx context.Context, q Querier, space uuid.UUID) (collections, objects int, bytes int64, err error) {
+	err = q.QueryRow(ctx, `
+SELECT (SELECT count(*) FROM spaces WHERE parent_id = $1 AND type = 'collection'),
+       count(o.id), COALESCE(sum(pg_column_size(o.data) + pg_column_size(o.extra)), 0)
+FROM collection_objects o JOIN spaces c ON c.id = o.collection_id
+WHERE c.parent_id = $1 AND c.type = 'collection'`, space).Scan(&collections, &objects, &bytes)
+	return
 }

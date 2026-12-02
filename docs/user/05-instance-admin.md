@@ -14,6 +14,7 @@ The first instance admins are set in the server configuration (`auth.bootstrap_a
 - [The context for assistants](#the-context-for-assistants)
 - [Quotas](#quotas)
 - [Governing skills](#governing-skills)
+- [Collections](#collections)
 - [Sending between users](#sending-between-users)
 - [Notifications](#notifications)
 - [Audit log and monitoring](#audit-log-and-monitoring)
@@ -31,10 +32,11 @@ The first instance admins are set in the server configuration (`auth.bootstrap_a
 - Use the **`admin_*` tools**: create, change, archive, restore and delete (empty) spaces; list users; lock and reactivate; grant and revoke the instance admin right; manage local groups; read the rights report; end a user's logins; manage the login allowlist; set the assistants' context and the names of the instance; query the audit log; set storage limits (quotas); check health.
 - **Publish skills of risk class C**, **delete skills** in team spaces, and review and release their **own** skills (the audit marks it `self_approved`).
 - See and restore **archived team spaces**.
+- Create and manage the **collections** of every team space, as their admin ([Collections](#collections)).
 
 **Cannot:**
 
-- **Read personal spaces.** Not their content, not in the audit log, not through any tool. Admin tools show only counts, sizes and dates. This is deliberate and a promise you can make to employees.
+- **Read personal spaces.** Not their content (entries, skills, collections), not in the audit log, not through any tool. Admin tools show only counts, sizes and dates. This is deliberate and a promise you can make to employees.
 - Bypass the audit log. Admin actions are recorded.
 - Read the database or the server's secrets through Atrium. People with direct access to the database or backups can technically read everything; that is an operations question (see [Operating the system](#operating-the-system)).
 
@@ -94,7 +96,7 @@ With the Pro feature `space_hierarchy`, team spaces can be arranged in a tree, f
 
 - `admin_update_space` changes name, description, approval and default role. Changing the description needs your confirmation after the new text was shown, because it reaches every user's assistant. Existing entries keep their status when you switch approval on or off.
 - `admin_archive_space` hides a whole space from everybody but instance admins; the content is kept. `admin_restore_space` brings it back.
-- `admin_delete_space` removes an **empty** team space for good, with its members, default role and quota settings. A space that still holds an entry of any state (archived ones included), a skill or a space below it is refused: move or delete the content first, or archive the space instead. It needs `confirm=true` and cannot be undone; the audit log keeps slug and name (`admin_delete_space`).
+- `admin_delete_space` removes an **empty** team space for good, with its members, default role and quota settings. A space that still holds an entry of any state (archived ones included), a skill, a collection or a space below it is refused: move or delete the content first, or archive the space instead. It needs `confirm=true` and cannot be undone; the audit log keeps slug and name (`admin_delete_space`).
 - Personal spaces are not listed here and cannot be archived through these tools.
 
 ## Users, groups and logins
@@ -165,7 +167,7 @@ The full procedure and the data protection notes are in [Offboarding](../offboar
 1. **Before the last day:** the person moves what belongs to the team out of their personal space.
 2. **Lock:** *"Offboard anna@example.com."* (`admin_offboard_user`, after confirmation). The account is locked at once, all tokens are revoked, handoffs are deleted, a granted instance admin right is removed. The personal space stays private; you see counts and the deletion date.
 3. **Hand the content on:** in the Community edition a personal space cannot be handed on by an admin, so ask the person to move what belongs to the team before the last day, or lengthen the deadline of step 4. The Pro edition adds guided help for it ([Atrium Pro](../pro/pro-edition.md#guided-offboarding)).
-4. **Deadline:** personal spaces of locked accounts are deleted after `spaces.personal.retention_days_after_offboarding` days (default 30). `admin_reactivate_user` lifts the lock again and ends the deadline.
+4. **Deadline:** personal spaces of locked accounts are deleted, with their collections, after `spaces.personal.retention_days_after_offboarding` days (default 30). `admin_reactivate_user` lifts the lock again and ends the deadline.
 5. **Responsibilities:** entries that name the person as responsible keep the name, marked `former`, until somebody takes over. A curator or the author changes the responsible person entry by entry (`update_knowledge` with `owner`); the Pro edition can hand them all on in one step.
 
 **What stays after a lock.** Nothing is deleted: the account stays, entries keep their author, versions keep who changed them, and memberships stay so that a reactivation restores them. The locked person has no rights at all, and `space_members` and `space_contacts` mark them `former` so that nobody is sent to ask them.
@@ -198,7 +200,7 @@ Assistants also learn two names: the **short name** users say in a chat ("save t
 
 ## Quotas
 
-Every space has storage limits, so that one user or one team cannot fill the database, and a flood of drafts cannot bury a curator's queue. There are five, and `0` always means unlimited:
+Every space has storage limits, so that one user or one team cannot fill the database, and a flood of drafts cannot bury a curator's queue. There are eight, and `0` always means unlimited:
 
 | Limit | Counts | Default personal space | Default team space |
 |---|---|---|---|
@@ -207,8 +209,11 @@ Every space has storage limits, so that one user or one team cannot fill the dat
 | `skills` | skills (archived ones included) | 50 | 300 |
 | `skill_bytes` | bytes of skill files over all versions | 5 MB | 50 MB |
 | `skill_versions` | versions of one skill | 100 | 100 |
+| `collections` | collections of the space (archived ones included) | 10 | 50 |
+| `objects` | records in all collections of the space together | 50,000 | 1,000,000 |
+| `object_bytes` | bytes of these records (fields and extra) | 50 MB | 1 GB |
 
-The defaults come from `config.yaml` (`spaces.personal`, `spaces.team`, `skills`) and apply to a fresh instance. You change them **at runtime, without a restart**, with `admin_quotas`; a change applies to the next write and survives a restart.
+The defaults come from `config.yaml` (`spaces.personal`, `spaces.team`, `skills`, `collections`) and apply to a fresh instance. You change them **at runtime, without a restart**, with `admin_quotas`; a change applies to the next write and survives a restart.
 
 **Four levels, the most specific wins**, each field on its own:
 
@@ -223,6 +228,7 @@ What you do:
 - *"Show the quota of anna@example.com."* / *"Show the quota of the Support space."* (`scope=user` / `scope=space`): the effective limits, the source of each (`user`, `space`, `runtime default`, `config`) and the current **usage**.
 - *"Raise the limit for anna@example.com to 2000 entries."* (`action=set scope=user documents=2000`, after your confirmation).
 - *"Allow the Support space 20000 entries."*, *"Set the default for all team spaces to 10000 entries."*, *"Make the Engineering space unlimited for skill files."* (`0` = unlimited).
+- *"Allow the Sales space 2,000,000 records in its collections."* (`scope=space objects=2000000`).
 - *"Remove the override for anna."* (`-1` on a field inherits the next level again).
 
 Every change is recorded as `admin_quota_set` with scope, target and the old and new values. Space admins see the limits and usage of their space with `space_members` and ask you for more room.
@@ -249,6 +255,57 @@ Skills are the highest-trust content in Atrium: assistants follow them. Your rol
 - **Distribution:** assistants load skills through the tools in every client. A client that supports the MCP skills extension (SEP-2640) can load them natively; a ZIP export of a released version is available at `/skills/export/<space>/<skill>`. Which clients use the extension has to be tested per client; the audit log shows which route a client takes (`via`).
 
 Watch the audit log for `skill_publish`, `skill_approve` with `self_approved`, `skill_block`, `skill_move_*` and `skill_delete` (see below).
+
+## Collections
+
+Collections are named sets of records with typed fields (partners, an IT inventory, software licences, products) that assistants query exactly: complete lists, counts and sums. They belong to a team space or to a personal space and take their rights from there; the same roles, the same login and the same audit log apply as for entries. The tools are `list_collections`, `describe_collection`, `query_objects`, `write_objects`, `import_objects` and `manage_collection`; how space admins design collections is in the [space admin guide](04-space-admin.md#collections), and the full reference is [Collections](../collections.md).
+
+What it means for you:
+
+- **You are admin of every team space and so of its collections.** You create, change, archive and delete them like a space admin. Prefer to leave the design to the space admins, who know the data.
+- **Personal collections are invisible to you.** A collection in a personal space belongs to its owner alone, like everything there. Its address is random, so that it tells nobody that it exists; no tool shows it to you, and the audit log shows only "personal space" with time and action. It is deleted with the personal space when the deadline after offboarding has passed; a personal space that is handed over to a team space keeps its collections.
+- **Spaces.** Archiving a space hides its collections as well, and a team space that still holds a collection cannot be deleted.
+- **Nothing is exported.** `export_knowledge` and the backup are different things: the export holds entries only, the database backup holds the collections too.
+
+### Settings in config.yaml
+
+The section `collections` in `config.yaml` holds the limits and switches. A change needs a restart; the counts per space can also be changed at runtime with `admin_quotas` (see [Quotas](#quotas)).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `team_max_collections` / `team_max_objects` / `team_max_bytes` | 50 / 1,000,000 / 1 GB | defaults per team space, for all its collections together |
+| `personal_max_collections` / `personal_max_objects` / `personal_max_bytes` | 10 / 50,000 / 50 MB | defaults per personal space |
+| `allow_iban_fields` | `false` | lets admins mark a text field whose values may be IBANs (see below) |
+| `max_upload_bytes` | 100 MB | one CSV file sent to a one-time upload link |
+| `max_part_bytes` | 1 MB | one part of a CSV sent through the chat |
+| `max_import_rows` | 500,000 | rows of one import |
+| `upload_link_ttl` | 15 minutes | how long an upload link works (once) |
+| `import_ttl` | 24 hours | after this, an import that was not committed is deleted |
+| `max_page_size` / `max_groups` / `query_timeout` | 1,000 / 10,000 / 15 s | records per page, groups of an aggregate, time limit of one query |
+| `undo_days` | 14 | days the state before the last migration of a collection is kept for an undo; `0` = no undo |
+
+For the counts, `0` means unlimited. A record holds at most 256 KB; that is not a setting.
+
+### Limits per space
+
+The three counts are quotas like the others: *"Show the quota of the Sales space."* (`admin_quotas`) shows `collections`, `objects` and `object_bytes` with their usage, and you change them for all team spaces, all personal spaces, one space or one user, without a restart. They count all collections of a space together, archived ones included. A write or an import that would go over a limit is refused with the limit and the hint to ask an instance admin; space admins see the limits and the usage of their space with `space_members`.
+
+### IBAN fields
+
+`collections.allow_iban_fields: true` (off by default, restart after the change) lets admins mark one text field of a collection as an IBAN field (`allow_iban`), for example for the bank details of partners. IBANs are then accepted in such fields only; every other field, every value in extra and every entry keeps refusing them, and card numbers and credentials are refused everywhere. The mark is a check of values, not a right: whoever reads the collection reads the field. Switch it on only after your organisation has decided that bank details belong in Atrium. If you switch it off again, IBANs are refused in those fields too: values already stored stay, but a record that holds one can no longer be changed until the IBAN is removed. Every later schema change of such a collection has to drop the mark, and dropping it migrates the records: it is applied only once no record holds an IBAN any more.
+
+### Uploads behind a reverse proxy
+
+The one-time upload links of imports (`POST /import/…` on `instance.base_url`) carry a whole CSV file, up to `max_upload_bytes`. Only this path needs a larger request size at the reverse proxy; everything else can stay at the usual 2 MB. The bundled nginx and `deploy/examples/Caddyfile` already allow 100 MB for `/import/`. For your own proxy, set the same for that path alone, without request buffering if the proxy offers it ([deployment](../deployment.md#requirements-for-every-proxy)). Without it, imports still work through the chat, and an upload larger than the proxy allows is refused with status 413.
+
+### Cleanup
+
+A background task (`collection_cleanup`) runs every hour. It deletes imports that were not committed within `import_ttl` and the states kept for an undo once they are older than `undo_days`. There is nothing to do; until an import is committed, nothing of it reaches the records.
+
+### What to watch
+
+- The audit log records every change to a collection with counts, never values: `collection_create`, `collection_update` (with `admins_only`), `collection_schema` (version, whether it was a widening, how many records changed), `collection_undo`, `collection_archive`, `collection_unarchive`, `collection_delete` (with the number of records), `write_objects` and `import_commit` (records created, changed, deleted, unchanged, refused, values kept in extra) and `import_upload` (rows and bytes). Reads of records are not logged. *"What happened to collections this week?"* with `action: collection_*`.
+- Collections often hold personal data. What an assistant reads goes to the provider of that assistant; a query sends only the fields it selects and an aggregate only the sums. The descriptions of collections and fields are indexed for the search (and so go to the embedding service), the records are not. Agree with your data protection officer what may go into a collection, especially before switching IBAN fields on.
 
 ## Sending between users
 
@@ -337,6 +394,7 @@ notifications:
 | Spaces and members | `admin_create_space`, `admin_update_space`, `admin_archive_space`, `admin_restore_space`, `admin_delete_space`, `space_add_member`, `space_remove_member` |
 | Users and logins | `login`, `login_denied`, `client_consent` and `client_consent_denied` (client id, the name it gave, the host it sends the user back to), `account_linked`, `admin_offboard_user` (with `admin_right_removed`), `admin_reactivate_user`, `admin_grant_instance_admin`, `admin_revoke_instance_admin`, `revoke_my_sessions`, `admin_revoke_sessions`, `admin_revoke_all_sessions` (number of tokens), `admin_allowlist_add`, `admin_allowlist_remove`, `admin_group_*`, `purge_personal` |
 | Refusals | `denied` (tool and reason; role refusals, approval required, rate limits) |
+| Collections | `collection_create`, `collection_update`, `collection_schema`, `collection_undo`, `collection_archive`, `collection_unarchive`, `collection_delete`, `write_objects`, `import_upload`, `import_commit` (each with counts, never values; see [Collections](#what-to-watch)) |
 | Instance | `admin_context_set`, `admin_context_clear`, `admin_instance_set`, `admin_quota_set` (scope, target, old and new values) |
 
 The server records `audit_purge` when the retention deletes old entries. Each entry has time, user, client label (`claude`, `chatgpt`, `claude-code`, `mcp-skills` for the `skills/*` methods, `api`, `system` for server-side events such as logins), action, space and details.
@@ -355,6 +413,7 @@ Two settings in `config.yaml` (`audit:`) let you keep the audit log where the se
 - *Which clients users allowed or denied:* `action=client_consent*`.
 - *Changes to members and spaces:* `action=space_add_member`, `action=admin_*`.
 - *What happened in a space last week:* `space=Support since=2026-11-01` (searches are not tied to a space).
+- *Who changed the schema of a collection or imported into one:* `action=collection_schema`, `action=import_commit`.
 
 ### Limits to know
 
@@ -382,7 +441,7 @@ Two settings in `config.yaml` (`audit:`) let you keep the audit log where the se
 As instance admin you can take everything out, not only a backup. *"Export all Atrium spaces."* (`export_knowledge` without a space) returns a link that works for ten minutes and once. It leads to a ZIP file with one folder per team space, one Markdown file per entry (with type, tags, state, author, owner, review date, origins and version in the header) and an `index.md` for each folder and for the whole export. The archive follows the [Open Knowledge Format](https://github.com/GoogleCloudPlatform/open-knowledge-format) (OKF, version 0.2), so tools that read that format can use it; what only Atrium knows is under the key `atrium` in each header. *"Export the space Support."* does the same for one space.
 
 - **Rights:** the export follows the admin role. Instance admins hold it in every team space, archived ones included. **Personal spaces are never part of the export** and nobody but their owner can export one.
-- **What it contains:** entries in every state (approved, draft, returned, archived). Not included: older versions of an entry, handoffs, skills (each released skill has its own ZIP export, see [Skills](../skills.md)) and the audit log.
+- **What it contains:** entries in every state (approved, draft, returned, archived). Not included: older versions of an entry, handoffs, skills (each released skill has its own ZIP export, see [Skills](../skills.md)), collections (there is no export of collections yet) and the audit log.
 - **The link is a credential.** It is signed, valid for ten minutes, works once and is checked again when it is opened: a locked account or a lost admin role gets nothing. Links do not survive a restart of the server. Up to two exports run at the same time; a third is turned away with the request to try again shortly.
 - **Behind a proxy:** the link points to `/export/…` on the public address (`instance.base_url`). Like `/mcp`, it needs no login in the browser and must reach the server unchanged.
 - **Large instances:** the archive is built while it is sent, so it does not fill the server's memory, but a very large export takes time. Do not close the browser tab; an interrupted download does not open as a ZIP.
@@ -493,6 +552,9 @@ Search uses an embedding service you choose (your own TEI server, OpenAI-compati
 | Limits trigger for many users at once | Check `trusted_proxies`: if wrong, all users share one address |
 | A class C skill is stuck | Only an instance admin can publish it: review and publish, or ask the curators to fix it |
 | You cannot read a personal space | By design; ask leavers to move team knowledge out before their last day |
+| An upload to an import link fails with 413 | The reverse proxy refuses the size. Allow `max_upload_bytes` for `/import/` ([Uploads behind a reverse proxy](#uploads-behind-a-reverse-proxy)), or import through the chat |
+| A space admin cannot mark an IBAN field | `collections.allow_iban_fields` is off. Switch it on only after a decision of your organisation, and restart |
+| A team space cannot be deleted although it has no entries | It still holds a collection (archived ones included). Delete the collection first, or archive the space |
 
 ## FAQ
 
@@ -535,3 +597,11 @@ Search uses an embedding service you choose (your own TEI server, OpenAI-compati
 **Can I switch to another embedding model later?** Yes. Change the model in `config.yaml` (with your own TEI server also its `--model-id`), restart, and start *"Rebuild the Atrium search vectors."* (`admin_reembed`); search keeps working by full text until the rebuild is done. A model with another dimension also needs `embedding.allow_dimension_change: true` for that one start. See [Embedding](../embedding.md#dimension-and-changing-the-model).
 
 **Can I rename the instance later?** Yes, the short name and the organisation with `admin_instance`, without a restart; the product name stays in the configuration. Changing `short_name` or `organization_name` in `config.yaml` after the first start has no effect.
+
+**Can I see the collections in personal spaces?** No. They belong to their owners alone, like everything in a personal space; no tool shows them, and the audit log keeps only the action and the time.
+
+**How do I give a team more room for records?** *"Allow the Sales space 2,000,000 records in its collections."* (`admin_quotas`, `objects`; `collections` and `object_bytes` work the same way). No restart is needed.
+
+**Do I have to change the reverse proxy for collections?** Only for the one-time upload links of imports, which carry a whole file to `/import/`. The bundled nginx and the example Caddyfile already allow it; for your own proxy see [Uploads behind a reverse proxy](#uploads-behind-a-reverse-proxy).
+
+**Are collections in the backup and the export?** In the database backup, yes. In `export_knowledge`, no: there is no export of collections yet.

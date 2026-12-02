@@ -38,6 +38,7 @@ func (s *Server) registerUserTools(ms *mcp.Server) {
 	addTool(s, ms, "handoff_list", "List handoffs", tierUser, false, s.handoffList)
 	addTool(s, ms, "handoff_load", "Load handoff", tierUser, false, s.handoffLoad)
 	s.registerSkillTools(ms)
+	s.registerCollectionTools(ms)
 	s.registerShareTools(ms)
 	s.registerEditionTools(ms, tierUser, true)
 }
@@ -452,6 +453,7 @@ type searchIn struct {
 	Limit   int      `json:"limit,omitempty" jsonschema:"Number of hits, default 5, at most 20"`
 	Archive bool     `json:"archive,omitempty" jsonschema:"true = search ONLY the archive (instead of the active entries), only on the explicit request of the user"`
 	Types   []string `json:"types,omitempty" jsonschema:"Optional: only entries of these knowledge types (rule, documentation, recommendation, experience)"`
+	Kinds   []string `json:"kinds,omitempty" jsonschema:"Optional: knowledge (entries) and/or collection (collections of structured records, found by their description); default both"`
 }
 
 type hitInfo struct {
@@ -466,6 +468,11 @@ type hitInfo struct {
 	Author    string  `json:"author"`
 	Updated   string  `json:"updated"`
 	Score     float64 `json:"score"`
+	// Kind is knowledge for an entry and collection for the description of a collection; Collection then names
+	// it and Next says how to read its records.
+	Kind       string `json:"kind"`
+	Collection string `json:"collection,omitempty"`
+	Next       string `json:"next,omitempty"`
 }
 
 type searchOut struct {
@@ -476,7 +483,7 @@ type searchOut struct {
 
 func (s *Server) searchKnowledge(ctx context.Context, c *call, in searchIn) (searchOut, error) {
 	a := c.Actor
-	p := search.Params{Query: in.Query, Tags: in.Tags, Limit: in.Limit, Archive: in.Archive}
+	p := search.Params{Query: in.Query, Tags: in.Tags, Limit: in.Limit, Archive: in.Archive, Kinds: in.Kinds}
 	for _, t := range in.Types {
 		typ, err := parseType(t)
 		if err != nil {
@@ -502,6 +509,7 @@ func (s *Server) searchKnowledge(ctx context.Context, c *call, in searchIn) (sea
 				return searchOut{}, userErr(fmt.Sprintf("Space %q not found.", ref))
 			}
 		}
+		p.Spaces = append(p.Spaces, s.collectionsBelow(ctx, a, p.Spaces)...)
 	}
 	rs, err := s.Search.Search(ctx, search.Caller{Scope: a.Scope(), PersonalSpace: a.User.PersonalSpaceID, Client: a.Client}, p)
 	if err != nil {
@@ -513,10 +521,16 @@ func (s *Server) searchKnowledge(ctx context.Context, c *call, in searchIn) (sea
 		if r.SpaceType == "personal" {
 			name = "My personal space"
 		}
-		out.Results = append(out.Results, hitInfo{
+		hit := hitInfo{
 			ID: r.DocumentID.String(), Title: r.Title, Type: r.Type, Space: name, SpaceType: r.SpaceType, Section: r.HeadingPath,
 			Excerpt: r.Content, Status: r.Status, Author: r.AuthorEmail, Updated: r.UpdatedAt.Format(time.RFC3339), Score: r.Score,
-		})
+			Kind: search.KindKnowledge,
+		}
+		if r.Kind == search.KindCollection {
+			hit.Kind, hit.Type, hit.Collection = search.KindCollection, "collection", r.SpaceSlug
+			hit.Next = "A collection of structured records: call describe_collection (collection=" + r.SpaceSlug + "), then query_objects for exact lists, counts and sums."
+		}
+		out.Results = append(out.Results, hit)
 	}
 	switch {
 	case len(out.Results) == 0 && in.Archive:

@@ -4,6 +4,28 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+Collections: structured records next to the knowledge entries, for facts that need a complete answer rather than the best hits.
+
+### Upgrade notes
+- **One database migration (00023).** It adds the tables of collections, three limit columns to `quotas` and lets `spaces.type` and `documents.kind` take the value `collection`. Nothing changes for existing data. Going back with the down migration deletes all collections and their records.
+- **Reverse proxy:** imports can send a whole CSV file to a one-time upload link (`POST /import/...`). The bundled nginx (`deploy/nginx/knowledge.conf.template`) and the Caddy example allow 100 MB for that path and keep 2 MB elsewhere. An own nginx, Caddy or other proxy needs the same block to use upload links ([deployment.md](docs/deployment.md#requirements-for-every-proxy)); without it, imports through the chat still work.
+- **New settings** in `config.yaml` under `collections` (all optional, defaults in [config.example.yaml](config.example.yaml)); IBAN fields stay off unless `collections.allow_iban_fields` is set.
+
+### Added
+- **Collections** ([docs/collections.md](docs/collections.md)): named sets of records with a field catalogue of their own (text, integer, exact decimal number, date, boolean, choice, list), a key of up to three fields with chosen normalization steps (so that *P-10042* and *p 10042* are the same partner) or compare fields that point out likely duplicates. Every record keeps what fits the schema in data and what does not in extra, with the original value and the reason: nothing is lost, nothing is converted silently.
+- A collection is a node of the space tree below a team space or a personal space and takes its rights from there, computed by the same code as every space: readers query, authors write (only admins where approval is mandatory in the space, unless an admin opens it), admins of the space create and change collections. A collection in a personal space belongs to the owner alone; instance admins do not see it.
+- Six tools: `list_collections`, `describe_collection`, `query_objects` (filters with and/or/not and the operators eq, ne, gt, gte, lt, lte, in, exists, contains; sort, pages with a signed cursor, exact totals; records by ID or key; aggregates count, count_distinct, sum, avg, min, max in groups, computed with exact decimals), `write_objects` (up to 1,000 records, all or none, strict or lenient, with revisions against lost updates), `import_objects` (CSV through the chat in parts or through a one-time upload link for assistants that can run commands, then a dry run with column mapping, refused rows and proposals for new fields, then one commit) and `manage_collection` (create, update, schema, undo, archive, unarchive, delete).
+- **Schema changes:** a change that only widens the schema applies at once; one that changes types, removes or renames fields, narrows choices or changes the key migrates the records in one transaction after a dry run and a confirmation, with renames, value maps, defaults and values taken over from extra. The last migration can be undone for 14 days while no record changed.
+- Answers name the records that have no valid value in a field a query uses (`missing`, `parked`), so that counts and sums are not silently incomplete.
+- **search_knowledge finds collections** by their description and field texts (a document of kind `collection` in the collection's node, visible exactly to its readers) and says how to read the records; `kinds` filters entries or collections. A search restricted to a space also finds its collections. The instructions of a connection name up to ten collections of the user.
+- Records go through the same check for credentials as entries. An admin can mark a text field whose values may be IBANs, only when an instance admin switched this on (`collections.allow_iban_fields`, off by default); card numbers and credentials stay refused everywhere.
+- Limits per space for collections, records and their size (`admin_quotas`: `collections`, `objects`, `object_bytes`), with defaults in `config.yaml`; limits of uploads, chat parts, rows, page size, groups and query time.
+- The edition can let a collection have members of its own, like a sub-space (`edition.CollectionMembers`); in the Community edition a collection has exactly the members and roles of its space, and the member tools say so.
+
+### Changed
+- `list_spaces`, the space lists of the other tools and the instructions leave collections out: they are no places for entries or skills, and the knowledge and skill tools refuse them as targets.
+- Deleting the personal space of an offboarded account after the grace period deletes its collections too.
+
 ## [0.8.2] - 2026-11-29
 
 A release for the notifications: a daily report that was missing, fewer mails for instance admins, and a choice for every person of what they are told by mail.

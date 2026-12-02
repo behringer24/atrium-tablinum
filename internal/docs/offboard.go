@@ -73,14 +73,21 @@ SELECT id, version, $2, title, content, tags, status, $3, knowledge_type FROM mo
 }
 
 // PurgeOffboarded deletes the personal spaces of accounts disabled for more than
-// retentionDays, including all entries. Spaces converted to team spaces are no longer
-// personal and stay. Every purge is audited with the account and a count, never content.
+// retentionDays, including all entries and collections. Spaces converted to team spaces are no
+// longer personal and stay. Every purge is audited with the account and a count, never content.
 func (s *Store) PurgeOffboarded(ctx context.Context, retentionDays int) (int, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback(ctx)
+	// The collections of such a space first: a space with nodes below it cannot be deleted.
+	if _, err := tx.Exec(ctx, `
+DELETE FROM spaces c USING spaces sp, users u
+WHERE c.parent_id = sp.id AND c.type = 'collection' AND sp.type = 'personal' AND u.id = sp.owner_user_id
+  AND u.status = 'disabled' AND u.disabled_at < now() - make_interval(days => $1)`, retentionDays); err != nil {
+		return 0, err
+	}
 	rows, err := tx.Query(ctx, `
 WITH doomed AS (
   SELECT sp.id, u.email::text AS email,

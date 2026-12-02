@@ -115,9 +115,19 @@ func compute(u users.User, rows []spaceRow) Roles {
 	return roles
 }
 
+// rolesQuery loads every space with the caller's own memberships. A collection (type 'collection') is a
+// node below the space it belongs to and is computed like any other node, with three additions taken from
+// its parent p: in a personal space it belongs to the owner of that space alone (it is loaded as personal,
+// with the owner of p and without a parent); without a default role of its own it takes the one of p
+// while it inherits; and it counts as archived when p is.
 const rolesQuery = `
-SELECT s.id, s.type = 'personal', s.owner_user_id, COALESCE(s.default_role, ''), s.status = 'archived',
-  s.parent_id, NOT s.inherit_members,
+SELECT s.id,
+  s.type = 'personal' OR (s.type = 'collection' AND p.type = 'personal'),
+  CASE WHEN s.type = 'collection' AND p.type = 'personal' THEN p.owner_user_id ELSE s.owner_user_id END,
+  COALESCE(s.default_role, CASE WHEN s.type = 'collection' AND s.inherit_members THEN p.default_role END, ''),
+  s.status = 'archived' OR (s.type = 'collection' AND p.status = 'archived'),
+  CASE WHEN s.type = 'collection' AND p.type = 'personal' THEN NULL ELSE s.parent_id END,
+  NOT s.inherit_members,
   COALESCE((
     SELECT max(CASE m.role WHEN 'reader' THEN 1 WHEN 'author' THEN 2 WHEN 'curator' THEN 3 WHEN 'admin' THEN 4 ELSE 0 END)
       FROM space_members m
@@ -125,7 +135,7 @@ SELECT s.id, s.type = 'personal', s.owner_user_id, COALESCE(s.default_role, ''),
        AND ((m.principal_type = 'user'  AND m.principal_id = $1)
          OR (m.principal_type = 'group' AND m.principal_id IN (SELECT group_id FROM group_members WHERE user_id = $1)))
   ), 0)
-FROM spaces s`
+FROM spaces s LEFT JOIN spaces p ON p.id = s.parent_id`
 
 type cacheEntry struct {
 	roles   Roles

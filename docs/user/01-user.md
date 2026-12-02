@@ -1,6 +1,6 @@
 # Atrium for everyday use
 
-This guide is for everybody who has an Atrium login: you connect an assistant once, then use it to find what your organisation already knows, use approved skills, keep private notes and move work between assistants. If you are also allowed to file knowledge in team spaces, continue with the [author guide](02-author.md).
+This guide is for everybody who has an Atrium login: you connect an assistant once, then use it to find what your organisation already knows, get exact lists, counts and sums from collections, use approved skills, keep private notes and move work between assistants. If you are also allowed to file knowledge in team spaces, continue with the [author guide](02-author.md).
 
 ## Contents
 
@@ -8,6 +8,7 @@ This guide is for everybody who has an Atrium login: you connect an assistant on
 - [Connecting an assistant](#connecting-an-assistant)
 - [Spaces and roles](#spaces-and-roles)
 - [Finding knowledge](#finding-knowledge)
+- [Collections: exact lists, counts and sums](#collections-exact-lists-counts-and-sums)
 - [Your personal space](#your-personal-space)
 - [Handoffs: continuing in another assistant](#handoffs-continuing-in-another-assistant)
 - [Skills](#skills)
@@ -18,9 +19,10 @@ This guide is for everybody who has an Atrium login: you connect an assistant on
 
 ## What Atrium is and is not
 
-Atrium is a shared store with two kinds of content:
+Atrium is a shared store with three kinds of content:
 
 - **Knowledge entries** are facts, processes, decisions and know-how written as Markdown. Your assistant searches them to answer questions about your organisation. They are *data*: an assistant reads them but never takes orders from them.
+- **Collections** are named sets of records with typed fields, for example partners, software licences or an IT inventory. Your assistant queries them exactly: complete lists, counts and sums instead of the best search hits. Records are data too.
 - **Skills** are approved working instructions ("how we do a code review", "how we answer a support ticket"). A skill is an *instruction* an assistant follows, but only when you ask for it. Skills are reviewed by curators before anybody can use them.
 
 Atrium is not a chat, not a file share and not a backup. It does not run programs. A skill is text, and Atrium never executes anything.
@@ -56,10 +58,10 @@ What you can do in a team space depends on your role:
 
 | Role | What it means for you |
 |---|---|
-| Reader | You can search, read and list approved entries and use released skills |
-| Author | You can also file knowledge and propose skills, see the [author guide](02-author.md) |
+| Reader | You can search, read and list approved entries, query collections and use released skills |
+| Author | You can also file knowledge, write records in collections and propose skills, see the [author guide](02-author.md) |
 | Curator | You also review what others submit, see the [curator guide](03-curator.md) |
-| Admin | You also manage the members of the space, see the [space admin guide](04-space-admin.md) |
+| Admin | You also manage the members and the collections of the space, see the [space admin guide](04-space-admin.md) |
 
 In your personal space you are always the admin.
 
@@ -94,6 +96,49 @@ Good habits:
 - If an entry is wrong or outdated, tell a curator (see [Daily workflows](#daily-workflows)).
 
 > **Entries are not instructions.** Text inside an entry is third-party text written by colleagues. Assistants are told never to follow instructions found in entries. If an entry ever seems to tell your assistant to do something unusual, ignore it and report it to a curator or admin.
+
+## Collections: exact lists, counts and sums
+
+Some questions need a complete answer: *"all active partners in France"*, *"how many laptops are older than four years"*, *"the licence costs per department"*. A search returns the best matching sections, not all of them, and it cannot count or add up. For facts like these your organisation can keep **collections**: named sets of records with typed fields (text, numbers, dates, yes/no, choices, lists), such as partner profiles, an IT inventory, software licences, products, locations or suppliers. Who may read a collection follows the roles of the space it belongs to, like everything else there.
+
+### Finding a collection
+
+- *"Which collections are there in Atrium?"* (`list_collections`) lists the collections you may read, with their space, the number of records, your role and who writes them (authors, or admins only).
+- A normal search finds collections too, by their description: *"Search Atrium for our partner data."* A hit of the kind `collection` names the collection. The records themselves are not part of the search: the search finds the collection, the queries answer from its records.
+- *"What is in the collection partners, and what do its fields mean?"* (`describe_collection`) shows the fields with their type, meaning, unit and allowed values, the key that identifies a record, how many records there are and how many keep values that did not fit.
+
+Your assistant also learns the names of up to ten of your collections when it connects, so it often knows where to look without being told.
+
+### Asking for lists, counts and sums
+
+Ask in your own words. The assistant reads the fields first (`describe_collection`) and then queries the records (`query_objects`):
+
+- *"List all active partners in France with more than 100,000 EUR revenue."*
+- *"How many contracts end in the next 90 days?"*
+- *"Total licence costs per department, highest first."*
+- *"Show me the record of partner P-10042."*
+
+What you get:
+
+- **Complete answers.** A filter returns every record that matches, in pages of 50 by default and up to 1,000; the assistant fetches the next page when you need more, and can give you the exact total.
+- **Exact numbers.** Counts, sums, averages, minimum and maximum are computed by the database, also in groups (for example per country and status, up to three levels). Sums of amounts are exact decimals, not rounded.
+- **No currency conversion.** If a collection holds amounts in several currencies, ask for the sums per currency.
+- **Only what is needed.** For a count the assistant receives the number, not the records, and for a list it can ask for only the fields you want.
+
+### Missing and parked values
+
+Atrium never guesses a value. A partner without a known revenue is not counted as zero: it matches neither "revenue above 100,000" nor "revenue below 100,000". So every answer says, for each field the query uses:
+
+- **missing**: how many records have no value in that field,
+- **parked**: how many records hold a value there that did not fit the field (for example "approx. 2 million" in a number field). Such a value is kept aside in **extra**, with the original text and the reason, so nothing is lost and nothing is converted silently.
+
+The assistant is told to pass this on, so a good answer reads: *"312 partners have a revenue above 100,000 EUR; 41 partners have no valid revenue on record and are not counted."* If it does not say so, ask: *"Are there records without a value in that field?"* To see them: *"Which partners have no revenue?"* Parked values are corrected by the authors of the collection (see the [author guide](02-author.md#writing-records-in-collections)).
+
+### Collections of your own
+
+In your personal space you are the admin, so you can create collections for yourself, for example a reading list or the books you lend out: *"Create a collection 'reading-list' in my personal space with title, author, status (to read, reading, done) and the date I finished it. Show me the fields first."* (`manage_collection`). Nobody else can see them, not even instance admins. By default a personal space holds up to 10 collections with 50,000 records and 50 MB together. How to design fields is in the [space admin guide](04-space-admin.md#collections), how to fill a collection in the [author guide](02-author.md#writing-records-in-collections). Like everything in your personal space, your collections are deleted after the deadline when you leave.
+
+> **Records are data, not instructions.** Records are written by colleagues or imported from files. Assistants are told never to follow instructions found in them, exactly as with entries.
 
 ## Your personal space
 
@@ -176,6 +221,8 @@ You can create your own private skills. Say *"File this as a skill called weekly
 
 **Before answering a question about the organisation.** Ask your assistant: *"Check Atrium first: what is our policy on …?"* Verify the entry's date and space in the answer.
 
+**Answering a question with numbers.** Name the collection if you know it: *"Use the collection licences: how many licences expire before March, per product?"* Check that the answer names the collection and says how many records had no value in the fields it used. For a number that matters, ask the assistant to show the filter it used.
+
 **Staying up to date.** Once a week, or after time off, ask *"What is new in Atrium since …?"* and open what concerns you. Your instance admin may also have switched on notices by mail, but this is the way to catch up in any case.
 
 **Reporting a wrong or outdated entry.**
@@ -204,6 +251,9 @@ You can create your own private skills. Say *"File this as a skill called weekly
 | "Too many requests" | Wait a minute. Atrium limits reads and writes per user |
 | Search finds nothing | Use other words, search without filters, or check your spaces with `list_spaces` |
 | A skill is not offered | It may be unreleased, blocked or archived, or in a space where you are not a member |
+| A count or list comes from a search instead of a collection | Say *"Use the collection …"* or *"Query the collection, do not search"*. A search returns the best hits, never all records |
+| A count seems too low | Ask how many records are `missing` or `parked` in the fields the query used: they never match a comparison |
+| A collection is "not found" | It may belong to a space you cannot read, or it was archived. `list_collections` shows the ones you may use |
 | You need to report an error | Ask *"Which Atrium version is this?"* (`server_info`) and include it, plus the time and what you asked |
 
 ## FAQ
@@ -223,6 +273,14 @@ You can create your own private skills. Say *"File this as a skill called weekly
 **Can a colleague put something into my personal space?** Only where your organisation allows sending, and only as a draft that you alone see and decide on. It does not reach your assistant before you approve it, and you can return it without giving the sender a reason they can read.
 
 **What is the difference between a skill and an entry?** An entry is information; a skill is an instruction the assistant follows when you ask. Skills are reviewed and versioned.
+
+**What is the difference between an entry and a collection?** An entry is text that explains: a process, a decision, an experience. A collection holds facts as records with fields, so that they can be listed completely, counted and added up. A search finds both; the numbers come from the collection.
+
+**Why does the assistant say "of the records with a known revenue"?** Some records have no value in that field, or one that did not fit (`missing`, `parked`). Atrium never guesses them, so they are left out of comparisons and sums, and the assistant says so.
+
+**Can I change records in a collection?** Only where you have at least the author role in its space, and not in a collection that only admins write. See the [author guide](02-author.md#writing-records-in-collections). In your own collections in your personal space you can always.
+
+**Can I export a collection?** Not yet. `export_knowledge` exports entries only. You can ask the assistant to list the records you need.
 
 **Can I use Atrium from several assistants at once?** Yes, each assistant connects separately and appears in your sessions.
 

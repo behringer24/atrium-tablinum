@@ -1,6 +1,6 @@
 # Atrium for authors
 
-You are an **author** when a space gave you the role *author* (or when everybody logged in has author rights there by default). Authors build the knowledge base: they file knowledge entries, keep their own entries current and propose skills. This guide assumes you know the [everyday-use guide](01-user.md); it adds what you can do beyond reading.
+You are an **author** when a space gave you the role *author* (or when everybody logged in has author rights there by default). Authors build the knowledge base: they file knowledge entries, keep their own entries current, maintain the records of collections and propose skills. This guide assumes you know the [everyday-use guide](01-user.md); it adds what you can do beyond reading.
 
 ## Contents
 
@@ -9,6 +9,7 @@ You are an **author** when a space gave you the role *author* (or when everybody
 - [Writing good entries](#writing-good-entries)
 - [Drafts and approval](#drafts-and-approval)
 - [Maintaining your entries](#maintaining-your-entries)
+- [Writing records in collections](#writing-records-in-collections)
 - [Writing skills](#writing-skills)
 - [Sending to a colleague](#sending-to-a-colleague)
 - [Daily workflows](#daily-workflows)
@@ -24,6 +25,8 @@ You are an **author** when a space gave you the role *author* (or when everybody
 | Change, archive and restore **your own** entries | yes; in a space with approval not your approved entries (a curator does that) |
 | Move your own approved entries to another space | yes, but not out of a space that requires approval: a curator does that |
 | Save skills (`store_skill`), set tags on skills you created (`tag_skill`) | yes, as drafts |
+| Add, change and delete records in collections, import CSV files (`write_objects`, `import_objects`) | yes, unless only admins write the collection |
+| Create collections or change their fields | no, space admins do (in your personal space you can) |
 | See your own drafts, returned entries and skill versions | yes |
 | Change or move entries of other people | no, curators do |
 | Approve drafts, publish or block skills | no, curators do |
@@ -113,6 +116,64 @@ Rules to remember:
 - **Deleting for good** (`delete_knowledge`) is for space admins. Authors archive instead.
 - **In a space with approval, an approved entry is a curator's to archive.** It is no longer yours to take away from the readers; ask a curator. Your own drafts and returned entries you can still archive yourself. In spaces without approval you archive your own entries freely.
 - Every change creates a version, and your name stays on the entry.
+
+## Writing records in collections
+
+A collection is a named set of records with typed fields, for example partners, software licences or an IT inventory, that assistants query exactly (see [Collections](01-user.md#collections-exact-lists-counts-and-sums) in the everyday-use guide). As an author you keep its records current: one at a time through the chat, or many at once from a file. A space admin creates the collection and decides its fields; you fill it.
+
+Records have **no drafts and no review**: what you save is visible to every reader of the space at once. That is why, in a space where approval is mandatory, only admins write records, unless an admin has opened the collection to authors. *"Which collections can I write in?"* `list_collections` shows who writes each collection (`writes_by`: authors or admins), and `describe_collection` says whether you can (`can_write`).
+
+### Before you write
+
+*"Describe the collection partners."* (`describe_collection`) Look at the fields, which of them are required, the allowed values of choice fields, and the **key**: the field, or up to three fields, whose values identify a record, for example the partner number. A write with a key that already exists changes that record instead of adding a second one. Keys are compared in the form the admin chose, so *P-10042*, *p10042* and *P 10042* can count as the same partner.
+
+### Adding, changing and deleting records
+
+- *"Add the partner P-10042, Example GmbH, country DE, status active, revenue 250,000 EUR to the collection partners."*
+- *"Set the status of partner P-10042 to paused."*
+- *"Delete the record of partner P-10099 from partners."*
+
+The assistant uses `write_objects`. What happens:
+
+- **Up to 1,000 records per call, all or none.** If one record is refused, nothing is saved, and the answer names the record, the field and what it expects. For more records, import a file (below).
+- **Changes keep the rest.** On a change, fields you do not mention keep their value, a field set to nothing (`null`) is removed, and a list is replaced as a whole.
+- **Revisions protect against overwriting.** Every record has a revision that counts its changes. To change or delete a record by its ID, the assistant gives the revision it read; if somebody changed the record in the meantime, the change is refused and nothing is overwritten. The assistant loads the record again and repeats your change.
+- **Likely duplicates.** A collection without a key may have compare fields (a company name and a city, say). A new record whose compare values match an existing record is not saved but shown to you; the assistant adds it only when you confirm (`force`).
+- **Check first.** *"Check these records against the collection partners, but do not save them."* (`dry_run`) reports what would be created, changed or refused.
+- **Deleting is for good.** A deleted record is gone; records have no archive. Earlier values of a record are not kept either, so check before you change many records at once.
+
+Afterwards the assistant tells you what was created, changed, left unchanged or deleted, and which values were kept in extra.
+
+### Strict and lenient
+
+- **Strict** is the default: a value that does not fit refuses the record, and with it the whole call. Examples: text in a number field, a value that is not one of the choices, a date that cannot be read, a field the collection does not have.
+- **Lenient** is for data from a spreadsheet or another unsorted source: *"Add these rows to partners leniently."* (`lenient=true`). An unknown field or a value that does not fit is kept in **extra**, with the original value and the reason, and counted in the answer. Nothing is lost and nothing is converted silently. A record is still refused when a required field or its key is missing.
+
+Values in extra take no part in queries: they show up as `parked` when somebody counts or filters by that field. Clean them up: *"Show the partners without a valid revenue, with their values in extra."* and then *"Set the revenue of P-10042 to 2,000,000."* As soon as a field gets a valid value, the parked value of that field leaves extra. An unknown field that keeps coming back is a sign that the collection needs another field: tell a space admin.
+
+### Importing a CSV file
+
+For a list from a spreadsheet, export it as CSV and import it with `import_objects`. It runs in steps, and nothing reaches the records before the last one:
+
+1. **Start.** *"Import partners.csv into the collection partners."* The assistant opens an import, in mode `upsert` (records with a known key are changed, the default when the collection has a key) or `insert` (only new records).
+2. **Send the file**, in one of two ways:
+   - **Through the chat.** The assistant sends the CSV text in parts of up to 1 MB, each with the header line (`add`). This works in every assistant and suits smaller files; the content passes through the assistant.
+   - **Through a one-time upload link.** In an assistant that can run commands on your computer, such as Claude Code or Codex, say *"Import partners.csv into partners with an upload link."* (`upload=true`). The assistant sends the file directly with `curl` or `Invoke-RestMethod`, so even a large file never passes through the model. The link works once, for 15 minutes, for a file of up to 100 MB. If your assistant cannot run commands, it gives you the command to run yourself. Keep the link to yourself until it is used: whoever has it can fill this import, although nothing is written before the commit.
+3. **Check** (`check`), a dry run. The assistant shows you how each column is mapped (to a field by its name or an alias, otherwise to extra), how many records would be created, changed or stay unchanged, which rows would be refused and why, which values would go to extra, and proposals for new fields for the columns that would go to extra. Correct the mapping if needed: *"Map the column 'Firma' to company_name and ignore the column 'Notiz'."* (`mapping`; `-` ignores a column). Check again until the report is what you expect.
+4. **Commit** (`commit`), only after you agreed. Everything is written in one transaction, and the import is removed. If rows are refused, nothing is written unless you agree to leave them out (`accept_skipped`); likely duplicates are added only when you confirm (`force`).
+
+Things to know:
+
+- Imports are lenient: unknown columns and values that do not fit go to extra, and rows without a required field or a key are refused.
+- **Empty cells leave a field as it is.** An import never deletes a value.
+- The importer reads UTF-8 (with or without byte order mark) and Windows-1252, separated by semicolons, commas or tabs, up to 500,000 rows per import by default.
+- **A key that appears twice in one file refuses both rows**, because Atrium cannot tell which one is right.
+- **Numbers and dates follow the rules of their field.** Without a decimal comma set for the field, a comma counts only as a thousands separator in groups of three; a number that could be read two ways is refused rather than guessed. Dates in a format like `31.12.2026` are read when the admin gave the field that format.
+- *"Show my open imports for partners."* (`list`), *"Cancel the import."* (`cancel`). An import that is not committed is deleted after 24 hours. Only you can use an import you started, and the commit checks your rights again.
+
+### What is checked
+
+Every value is checked like the text of an entry: passwords, keys, tokens, card numbers and IBANs are refused, in the fields and in extra. The one exception is a field that a space admin marked for IBANs (for bank details of partners, for example), where the instance allows it. Collections often hold personal data, such as contact persons: keep to what the collection is for, and remember that what an assistant reads goes to the provider of that assistant.
 
 ## Writing skills
 
@@ -208,6 +269,14 @@ Where your organisation has switched it on, you can send an entry or a skill to 
 
 **Keeping content fresh.** Once a quarter ask *"List my entries in Support"*, check the dates and update or archive the stale ones.
 
+**Bringing a spreadsheet into a collection.**
+1. *"Describe the collection partners."* Compare its fields with the columns of your sheet.
+2. Export the sheet as CSV. *"Import partners.csv into partners."* In Claude Code or Codex add *"with an upload link"* for a large file.
+3. Read the check report: the mapping, the refused rows, the values that go to extra. Fix the mapping or the file and check again.
+4. *"Commit the import."* Then *"Which values are in extra now?"* and correct them, or ask a space admin for the fields the proposals suggest.
+
+**Updating a few records from a meeting.** *"In partners, set the status of P-10042 and P-10077 to paused and the account manager of P-10091 to maria@example.com. Check first, then save."* Read the dry run, then confirm.
+
 ## Troubleshooting
 
 | Problem | What to try |
@@ -220,6 +289,12 @@ Where your organisation has switched it on, you can send an entry or a skill to 
 | "That name is not available in this space" | A skill or an unreleased draft you cannot see holds the name. Choose another name, or ask a curator |
 | A save says a limit is reached | The message names the limit (entries, bytes, skills or versions). Archive or delete something, or ask an instance admin to raise the limit; `space_members` shows the limits and usage of a space to its admins |
 | An approval-related message you do not understand | Ask a curator of the space, `space_contacts` names them |
+| "Nothing was written" after writing records | At least one record was refused, so none was saved. The answer names the record and the field; fix it, or write leniently |
+| You cannot write in a collection | Only admins write it (`writes_by: admins`), or your role in the space is reader. Ask a space admin |
+| "The record is at revision …" | Somebody changed the record since your assistant read it. Let it load the record again and repeat the change |
+| "Likely duplicates" | A record with the same compare values exists. Change that one, or confirm that you want a second record |
+| The upload link does not work | It works once and for 15 minutes. Start a new import; a file over 100 MB, or over what the proxy of your instance allows, is refused |
+| A field "is not in the schema" | The collection has no such field. Write leniently to keep the value in extra, or ask a space admin to add the field |
 
 ## FAQ
 
@@ -246,3 +321,13 @@ Where your organisation has switched it on, you can send an entry or a skill to 
 **Can I make a skill available to everyone?** File it in a space everybody reads. Curators decide on publication; a space for the whole organisation is set up by an instance admin.
 
 **Why was my skill rejected?** Read the note. Typical reasons: unclear steps, too broad, asks for risky actions, missing references.
+
+**Do records in a collection go through approval?** No. Records have no drafts: they are visible as soon as they are saved. In a space where approval is mandatory, collections are therefore written by admins only, unless an admin opened one to authors.
+
+**Can I undo a change to a record?** No. A record keeps its current values and a revision number, not its earlier values, and a deleted record is gone. Use a dry run first, and ask your administrator if something must be recovered from a backup.
+
+**Should I use lenient or strict?** Strict for what you type yourself, so that a mistake is caught at once. Lenient for data from a sheet or another source you cannot clean first: nothing is refused for a bad value, and what did not fit waits in extra.
+
+**Can I add a field to a collection myself?** No, the fields are decided by the space admins. Tell them what is missing; the proposals of an import check are a good start.
+
+**My assistant cannot run commands. Can I still import a large file?** Yes. Ask for an upload link and run the command the assistant gives you in a terminal yourself, or send the file through the chat in parts.

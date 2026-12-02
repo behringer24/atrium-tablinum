@@ -363,7 +363,7 @@ func (s *Store) space(ctx context.Context, a docs.Actor, id uuid.UUID, min authz
 		return spaces.Space{}, role, ErrNotFound
 	}
 	sp, err := s.sp.GetByID(ctx, id)
-	if err != nil || sp.Archived {
+	if err != nil || sp.Archived || sp.IsCollection() { // a collection holds records, never skills
 		return spaces.Space{}, role, ErrNotFound
 	}
 	if role < min {
