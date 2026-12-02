@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -187,18 +186,17 @@ func (c *compiler) condition(f Field, op string, v any) (string, error) {
 		if f.Type == TypeList || f.Type == TypeBoolean {
 			return "", bad("is not available for this type")
 		}
-		vals := make([]string, len(list))
+		// One containment per value, like eq, so that the index on data finds the records.
+		wanted := make([]string, len(list))
 		for i, x := range list {
 			val, err := filterValue(f, x)
 			if err != nil {
 				return "", bad(err.Error())
 			}
-			vals[i] = keyText(val)
+			doc, _ := json.Marshal(map[string]any{f.Name: val})
+			wanted[i] = string(doc)
 		}
-		if f.Type == TypeInteger || f.Type == TypeNumber {
-			return "COALESCE(" + c.expr(f) + " = ANY(" + c.arg(vals) + "::numeric[]), false)", nil
-		}
-		return "COALESCE(" + c.expr(f) + " = ANY(" + c.arg(vals) + "::text[]), false)", nil
+		return "(o.data @> ANY(" + c.arg(wanted) + "::jsonb[]))", nil
 	case "contains":
 		s, ok := v.(string)
 		if !ok || s == "" {
@@ -206,7 +204,9 @@ func (c *compiler) condition(f Field, op string, v any) (string, error) {
 		}
 		switch f.Type {
 		case TypeList:
-			return "COALESCE((o.data->" + c.arg(f.Name) + ") ? " + c.arg(s) + ", false)", nil
+			// Containment of a one-item list, so that the index on data finds the records.
+			doc, _ := json.Marshal(map[string]any{f.Name: []string{s}})
+			return "(o.data @> " + c.arg(string(doc)) + "::jsonb)", nil
 		case TypeText:
 			esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 			return "COALESCE((o.data->>" + c.arg(f.Name) + ") ILIKE " + c.arg("%"+esc+"%") + ", false)", nil
@@ -458,39 +458,14 @@ func (s *Store) Query(ctx context.Context, a docs.Actor, id uuid.UUID, q Query) 
 	return res, nil
 }
 
-// missingValues counts per field the records without a value and those with one parked in extra.
+// missingValues counts per field the records without a value and those with one parked in extra, from
+// the counts the database keeps (counts.go), so that a selective query does not read every record.
 func missingValues(ctx context.Context, tx pgx.Tx, id uuid.UUID, fields []string) (map[string]int, map[string]int, error) {
-	sort.Strings(fields)
-	var cols []string
-	args := []any{id}
-	for _, f := range fields {
-		args = append(args, f)
-		n := strconv.Itoa(len(args))
-		cols = append(cols, "count(*) FILTER (WHERE NOT o.data ? $"+n+")", "count(*) FILTER (WHERE o.extra ? $"+n+")")
-	}
-	vals := make([]int, len(cols))
-	ptrs := make([]any, len(cols))
-	for i := range vals {
-		ptrs[i] = &vals[i]
-	}
-	if err := tx.QueryRow(ctx, `SELECT `+strings.Join(cols, ", ")+` FROM collection_objects o WHERE o.collection_id = $1`, args...).Scan(ptrs...); err != nil {
+	c, err := loadCounts(ctx, tx, id)
+	if err != nil {
 		return nil, nil, err
 	}
-	missing, parked := map[string]int{}, map[string]int{}
-	for i, f := range fields {
-		if vals[2*i] > 0 {
-			missing[f] = vals[2*i]
-		}
-		if vals[2*i+1] > 0 {
-			parked[f] = vals[2*i+1]
-		}
-	}
-	if len(missing) == 0 {
-		missing = nil
-	}
-	if len(parked) == 0 {
-		parked = nil
-	}
+	missing, parked := c.missing(fields)
 	return missing, parked, nil
 }
 
@@ -730,32 +705,13 @@ func (s *Store) Stats(ctx context.Context, a docs.Actor, id uuid.UUID) (Stats, e
 	}
 	var st Stats
 	err = s.readTx(ctx, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE extra <> '{}'::jsonb), max(updated_at)
-FROM collection_objects WHERE collection_id = $1`, c.ID).Scan(&st.Objects, &st.WithExtra, &st.LastChange); err != nil {
-			return err
-		}
-		if st.WithExtra == 0 {
-			return nil
-		}
-		rows, err := tx.Query(ctx, `SELECT k, count(*) FROM collection_objects o, jsonb_object_keys(o.extra) k
-WHERE o.collection_id = $1 GROUP BY k ORDER BY count(*) DESC, k LIMIT 20`, c.ID)
+		cn, err := loadCounts(ctx, tx, c.ID)
 		if err != nil {
 			return err
 		}
-		st.ExtraFields = map[string]int{}
-		for rows.Next() {
-			var (
-				k string
-				n int
-			)
-			if err := rows.Scan(&k, &n); err != nil {
-				rows.Close()
-				return err
-			}
-			st.ExtraFields[k] = n
-		}
-		rows.Close()
-		return rows.Err()
+		st.Objects, st.WithExtra, st.ExtraFields = cn.Objects, cn.WithExtra, cn.topExtra(20)
+		// Alone in its query, max() reads one entry of the index on (collection_id, updated_at).
+		return tx.QueryRow(ctx, `SELECT max(updated_at) FROM collection_objects WHERE collection_id = $1`, c.ID).Scan(&st.LastChange)
 	})
 	return st, err
 }

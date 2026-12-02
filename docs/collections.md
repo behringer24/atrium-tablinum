@@ -95,6 +95,7 @@ A filter is a JSON object. Each key is a field with an object of operators, and 
 - **Pages:** up to 1,000 records per page (default 50), with a cursor for the next page; the cursor is signed, bound to the filter and the sort, and valid until the server restarts. The pages follow the sort, with the record ID as the last criterion; a change between two pages can move a record from one page to another. `count=true` adds the exact total.
 - **Aggregates:** `count`, `count_distinct`, `sum`, `avg`, `min`, `max`, in up to three groups (`group_by`), sorted by a metric or a group field, up to 10,000 groups. They are computed in the database with exact decimals and returned as text (`"1000.3"`), so that no client rounds them. Atrium does not convert currencies: where a collection holds amounts in several currencies, group by the currency field (and say so in the field descriptions).
 - `select` returns only some fields, which saves tokens. A query runs at most 15 seconds (`collections.query_timeout`).
+- **Speed:** `eq`, `in` and `contains` on a list field find the records through an index on the values. Other comparisons, `contains` on a text, sorting and aggregates go through the records of the collection. The counts an answer reports (`missing`, `parked`), the numbers of `describe_collection` and `list_collections` and the limits of a space never read the records: the database keeps them per collection with every change.
 
 ### Writing
 
@@ -153,7 +154,7 @@ The last migration can be **undone** for 14 days (`collections.undo_days`) as lo
 | `undo_days` | 14 |
 | `allow_iban_fields` | off |
 
-The counts per space are defaults: an instance admin changes them at runtime with `admin_quotas` (`collections`, `objects`, `object_bytes`), for all team spaces, all personal spaces, one space or one user, like the other limits. They count all collections of a space together. A record holds at most 256 KB.
+The counts per space are defaults: an instance admin changes them at runtime with `admin_quotas` (`collections`, `objects`, `object_bytes`), for all team spaces, all personal spaces, one space or one user, like the other limits. They count all collections of a space together. The size of a record is that of its values (data and extra) as JSON text; a record holds at most 256 KB, and the byte limits add these sizes up.
 
 A reverse proxy in front of Atrium needs a larger request size for the upload path: the bundled nginx and the examples allow 100 MB for `/import/` and keep 2 MB elsewhere (see [deployment.md](deployment.md)).
 

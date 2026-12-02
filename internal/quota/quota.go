@@ -304,13 +304,17 @@ type Querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// CollectionUsage counts the collections below a space, their records and the size of these
-// (data and extra together).
+// CollectionUsage counts the collections below a space, their records and the size of these (data
+// and extra together, as JSON text). It reads the counts the database keeps per collection
+// (collection_counts and the differences not yet folded into it), not the records.
 func CollectionUsage(ctx context.Context, q Querier, space uuid.UUID) (collections, objects int, bytes int64, err error) {
 	err = q.QueryRow(ctx, `
 SELECT (SELECT count(*) FROM spaces WHERE parent_id = $1 AND type = 'collection'),
-       count(o.id), COALESCE(sum(pg_column_size(o.data) + pg_column_size(o.extra)), 0)
-FROM collection_objects o JOIN spaces c ON c.id = o.collection_id
+       COALESCE(sum(u.objects), 0)::bigint, COALESCE(sum(u.bytes), 0)::bigint
+FROM (SELECT collection_id, objects, bytes FROM collection_counts
+      UNION ALL
+      SELECT collection_id, objects, bytes FROM collection_count_changes) u
+JOIN spaces c ON c.id = u.collection_id
 WHERE c.parent_id = $1 AND c.type = 'collection'`, space).Scan(&collections, &objects, &bytes)
 	return
 }

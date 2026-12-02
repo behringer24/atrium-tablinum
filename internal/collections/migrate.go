@@ -367,6 +367,9 @@ func (s *Store) ChangeSchema(ctx context.Context, a docs.Actor, id uuid.UUID, ch
 		"widening": rep.Widening, "changed": rep.Changed}); err != nil {
 		return MigrationReport{}, err
 	}
+	if err := foldCounts(ctx, tx, c.ID); err != nil {
+		return MigrationReport{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return MigrationReport{}, uniqueConflict(err)
 	}
@@ -616,6 +619,9 @@ FROM collection_backups b WHERE b.collection_id = $1 AND b.schema_version = $2 A
 		return MigrationReport{}, err
 	}
 	if err := s.record(ctx, tx, a, c, "collection_undo", map[string]any{"collection": c.Slug, "version": rep.Version}); err != nil {
+		return MigrationReport{}, err
+	}
+	if err := foldCounts(ctx, tx, c.ID); err != nil {
 		return MigrationReport{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {

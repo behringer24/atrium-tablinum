@@ -384,6 +384,9 @@ VALUES ($1, $2, $3, 'collection', $4, $5) RETURNING id`, slug, name, description
 VALUES ($1, $2, $3, $4, $5, $5)`, c.ID, fields, nonNilStr(c.Schema.Key), nonNilStr(c.Schema.Compare), a.User.ID); err != nil {
 		return Collection{}, err
 	}
+	if _, err := tx.Exec(ctx, `INSERT INTO collection_counts (collection_id) VALUES ($1)`, c.ID); err != nil {
+		return Collection{}, err
+	}
 	if err := writeSchemaVersion(ctx, tx, c.ID, 1, c.Schema, a.User.ID); err != nil {
 		return Collection{}, err
 	}
@@ -689,9 +692,14 @@ func fieldSummary(f Field, sc Schema) string {
 	return strings.Join(parts, ", ")
 }
 
-// Counts returns the number of records of the given collections.
+// Counts returns the number of records of the given collections, from the counts the database keeps.
 func (s *Store) Counts(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]int, error) {
-	rows, err := s.pool.Query(ctx, `SELECT collection_id, count(*) FROM collection_objects WHERE collection_id = ANY($1::uuid[]) GROUP BY collection_id`, nonNil(ids))
+	rows, err := s.pool.Query(ctx, `
+SELECT collection_id, sum(objects)::bigint FROM (
+    SELECT collection_id, objects FROM collection_counts WHERE collection_id = ANY($1::uuid[])
+    UNION ALL
+    SELECT collection_id, objects FROM collection_count_changes WHERE collection_id = ANY($1::uuid[])
+) u GROUP BY collection_id`, nonNil(ids))
 	if err != nil {
 		return nil, err
 	}
