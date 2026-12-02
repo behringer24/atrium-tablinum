@@ -38,9 +38,10 @@ None of this is dramatic. All of it is a steady tax on everybody's day, and it g
 
 ## The idea in one minute
 
-Atrium is a store that your assistants can read from and write to, **when you ask them to**. It holds two kinds of content:
+Atrium is a store that your assistants can read from and write to, **when you ask them to**. It holds three kinds of content:
 
 - **Knowledge**: facts, processes, decisions and know-how written as short Markdown entries. Your assistant searches them to answer questions with *your* organisation's facts instead of generic ones.
+- **Collections**: structured records such as partners, software licences or an IT inventory, with typed fields. Your assistant queries them exactly: complete lists, counts and sums, not just the best hits.
 - **Skills**: approved working instructions ("how we review code", "how we answer a support ticket", "our weekly report"). Anyone can run one with a command such as `/weekly-report`, and every colleague gets the same, reviewed way of working.
 
 Content lives in **spaces** with roles: open ones for everybody, closed ones for a team, and a **personal space** that only you can read, not even administrators. You log in with your company account. Your assistants connect once. From then on, "check Atrium" is all you have to say.
@@ -54,6 +55,8 @@ That is the whole product: **write it down once, use it everywhere, in any assis
 **You pick up where you left off, in any assistant.** Started a long analysis in one assistant and want a second opinion from another? *"Store the current state for ChatGPT."* In the other assistant: *"Load my last handoff."* Goal, results so far, open points and next steps are all there. Switching tools stops costing you the context.
 
 **You find answers instead of people.** *"What does Atrium say about our travel policy?"* You get the relevant section with title, space, author and date, so you can check the source; entries taken from a file or page also carry a reference to the original. Search works on meaning and on exact words, so you do not need to know the author's wording.
+
+**Exact answers, not just good hits.** *"How many of our licences expire before March, and what do they cost per department?"* When the facts are kept in a collection, the answer is complete and counted by the database, not estimated from a few search results. Atrium never guesses a missing value: it tells you how many records had none, so you know how far the number goes.
 
 **Your best prompts become reusable skills.** The checklist you rebuild every Monday can become a skill in your personal space in minutes, available with `/name` from then on. If it is good, propose it to your team and it becomes the way everybody does it, after a curator has reviewed it.
 
@@ -71,6 +74,8 @@ That is the whole product: **write it down once, use it everywhere, in any assis
 
 **Fewer interruptions.** The tenth question about the same thing gets answered by the entry, not by the colleague who answered the first nine. Experts spend their time on the new questions.
 
+**One list instead of ten spreadsheets.** The partner list, the IT inventory, the licence overview: kept once in a collection, maintained by the people who know, queried by everybody's assistant. Bring a spreadsheet in as it is: what does not fit is kept aside with the reason, not lost, and moved into clean fields later. Every import is checked and shown to you before anything is written.
+
 **Decisions that survive.** *"Document our decision about the API versioning in the Architecture space."* Months later, *"Why did we choose that?"* has an answer, with a date and an author.
 
 **The same way of working for everyone.** Skills turn "how we do it here" into something executable. A code review, a customer reply, an incident report: the same steps every time, in whichever assistant a colleague uses, with new versions rolled out to everybody at once.
@@ -87,7 +92,7 @@ Atrium sits **underneath** all of them:
 
 | You use | What Atrium gives you |
 |---|---|
-| Claude | Search and file knowledge, load skills, use your handoffs |
+| Claude | Search and file knowledge, query collections, load skills, use your handoffs |
 | ChatGPT | The same knowledge, the same skills, the same handoffs |
 | Claude Code and other MCP assistants | The same again, inside your development workflow |
 | Several at once | One memory that none of them owns |
@@ -104,6 +109,8 @@ This has four practical consequences:
 **Knowledge that stays when people leave.** Entries and skills belong to the organisation, not to a laptop. When someone leaves, the account is locked and, after a deadline, their personal space is deleted; team knowledge was never in their head only.
 
 **Consistency at scale.** Skills mean that the quality of a customer reply or a review does not depend on who happens to do it. A fix to a procedure is one new version, reviewed once, available to all.
+
+**Structured data under the same rules.** Collections use the same login, the same roles per space, the same audit log and the same assistants as the knowledge entries: no second tool and no second rights model. Numbers are exact decimals computed in the database, missing values are named instead of guessed, and a change to the structure of a collection is shown as a dry run and applied only after confirmation; the last one can be undone for two weeks, as long as no record has changed since.
 
 **Control that matches the risk.** Roles per space (reader, author, curator, admin), approval where wrong content would be costly, four-eyes review for skills, risk classes, the ability to block a skill at once, and an audit log of who did what. Personal spaces stay private even from administrators, which is a promise you can make to your staff.
 
@@ -122,6 +129,8 @@ This has four practical consequences:
 **08:45.** You start a task. *"Check Atrium: what is our process for onboarding an enterprise customer?"* The assistant answers from the Sales space and names the entry and its date.
 
 **10:30.** In a meeting you learn that the discount limit changed. *"File this in the Sales space: the discount limit is now 15 percent since 1 November, decided by the pricing board."* The assistant saves it, tells you where, and warns if a similar entry exists. In a space with approval, a curator approves it.
+
+**11:45.** Before a call with the partner team: *"How many active partners do we have in France, and what is their total revenue?"* The assistant answers from the partner collection with an exact count and sum, and adds that three partners have no revenue on record.
 
 **13:00.** A colleague asks how to answer a tricky ticket. You say: *"Run /support-reply on this."* The same reviewed steps run for them, in their assistant, not yours.
 
@@ -198,6 +207,7 @@ Atrium is a memory, not magic. It helps you most when you are clear about what i
 - **It does not replace judgement.** Assistants quote entries; entries can be outdated or wrong. Atrium shows the source and date so you can check, and curators exist to keep important spaces clean.
 - **Tools use a little of an assistant's working memory.** Every connected tool brings a short description that the assistant has to keep in mind. Assistants that load tools only when they are needed use very little; others use more. A search returns the best matching sections, five by default and at most twenty, never whole libraries.
 - **It does not run programs.** Skills are text. They guide an assistant; they do not execute code on their own.
+- **Collections are a structured store, not a CRM.** Records come in by hand, through the chat or from a CSV file; there is no synchronisation with a CRM or ERP. There are no relations between records and no joins between collections, no rights per field or per record (who may read a collection follows the roles of its space), and collections cannot be exported yet. The search finds a collection by its description; its records are reached by exact queries, and there is no search by meaning over them.
 - **Assistants differ.** How closely a given assistant follows a skill, or how it reacts to a `/name` command, depends on the assistant. The tools work in every MCP client; some clients are smoother than others.
 - **Some conveniences are still missing.** Notifications are basic (mail and web hooks for the review workflow, off until your instance admin sets them up, and no reminders when a review date has come), no browsing of old versions of an entry, and no attachments: entries are text. These are on the [roadmap](../../ROADMAP.md).
 - **Privacy has a boundary.** Your personal space is private inside the application. Whoever administers the database or its backups could technically read everything, so your organisation should restrict that access and tell people the rules. Search uses an embedding service that your administrator chooses; with a cloud service, content is sent there to be indexed. What an assistant's vendor does with your chats is governed by that vendor's terms, not by Atrium.
@@ -237,6 +247,8 @@ Three things make the difference: **seed it with real content**, **make the habi
 **Will my personal notes be visible to my boss or to IT?** No. Nobody can read a personal space through Atrium, administrators included. Team spaces are visible to their members, and administrators see all team spaces.
 
 **Does it work with the assistant I already use?** Atrium works with assistants that support the Model Context Protocol, including Claude and ChatGPT. Connection steps differ slightly per product; your administrator provides the address and you log in with your company account.
+
+**Can it replace our spreadsheets?** For lists that many people ask about, often: a collection gives every colleague's assistant the same exact answers, with the same rights and checks as the rest of Atrium. It is not a CRM or an ERP: data is entered by hand, through the chat or from a file, there are no relations between collections, and collections cannot be exported yet.
 
 **Who can change what I file?** In a team space, curators can correct entries; every change is a new version and the history is kept. In your personal space, only you.
 

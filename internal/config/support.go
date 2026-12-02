@@ -67,6 +67,16 @@ func (c Config) SupportSummary() map[string]any {
 			"enabled": c.Sharing.Enabled, "max_pending_per_recipient": c.Sharing.MaxPendingPerRecipient,
 			"max_pending_per_sender": c.Sharing.MaxPendingPerSender,
 		},
+		"collections": map[string]any{
+			"personal_max_collections": c.Collections.PersonalMaxCollections, "personal_max_objects": c.Collections.PersonalMaxObjects,
+			"personal_max_bytes": c.Collections.PersonalMaxBytes, "team_max_collections": c.Collections.TeamMaxCollections,
+			"team_max_objects": c.Collections.TeamMaxObjects, "team_max_bytes": c.Collections.TeamMaxBytes,
+			"allow_iban_fields": c.Collections.AllowIBANFields, "max_upload_bytes": c.Collections.MaxUploadBytes,
+			"max_part_bytes": c.Collections.MaxPartBytes, "max_import_rows": c.Collections.MaxImportRows,
+			"upload_link_ttl": c.Collections.UploadLinkTTL.String(), "import_ttl": c.Collections.ImportTTL.String(),
+			"max_page_size": c.Collections.MaxPageSize, "max_groups": c.Collections.MaxGroups,
+			"query_timeout": c.Collections.QueryTimeout.String(), "undo_days": c.Collections.UndoDays,
+		},
 		// Names and types only: an address or a secret never goes into a support bundle.
 		"notifications": map[string]any{"enabled": c.Notifications.Enabled, "connections": notificationNames(c.Notifications)},
 		"tools":         map[string]any{"description_overrides": len(c.Tools.Descriptions)},

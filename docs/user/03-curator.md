@@ -7,6 +7,7 @@ A **curator** keeps the quality of a space. Curators review what authors submit,
 - [What curators can and cannot do](#what-curators-can-and-cannot-do)
 - [Reviewing knowledge](#reviewing-knowledge)
 - [Looking after entries](#looking-after-entries)
+- [Looking after collections](#looking-after-collections)
 - [Reviewing skills](#reviewing-skills)
 - [Publishing, blocking and archiving skills](#publishing-blocking-and-archiving-skills)
 - [Rules that apply to you](#rules-that-apply-to-you)
@@ -25,6 +26,8 @@ A **curator** keeps the quality of a space. Curators review what authors submit,
 | Review skills (`review_skill`), release (`publish_skill`), withdraw (`block_skill`) | yes (you cannot review your own versions) |
 | Archive and restore skills, read the skill archive | yes |
 | Move a skill to another space (`move_skill`), retag any skill (`tag_skill`) | yes (target: author rights needed) |
+| Add, change and delete records in collections, import (`write_objects`, `import_objects`) | yes, like authors; not in a collection that only admins write |
+| Create collections, change their fields, undo a migration, archive or delete them (`manage_collection`) | no, space admins do |
 | Publish a skill of **risk class C** | no, only an instance admin |
 | Lift a block (`unblock_skill`) | no, only a space admin or instance admin |
 | Delete entries for good (`delete_knowledge`) | no, space admins do |
@@ -82,6 +85,22 @@ Curators change what authors cannot:
 - **Restoring**: when an author restores an approved entry in a space with approval, it goes back to review as a draft, so the archive is no way around approval. When a curator restores it, it stays approved.
 
 Permanent deletion of entries is for space admins, for example for personal data that must go.
+
+## Looking after collections
+
+Collections hold records with typed fields that assistants query exactly (see [Collections](01-user.md#collections-exact-lists-counts-and-sums) and, for writing them, the [author guide](02-author.md#writing-records-in-collections)). As a curator you write records like an author, unless the collection is written by admins only. The fields, the key and the settings of a collection are decided by the space admins.
+
+**There is no review queue for records.** Records have no drafts: what an author saves is visible at once. That is why, in a space where approval is mandatory, a new collection is written by admins only, and an admin decides whether to open it to authors and curators. Your part is to look afterwards, so that the numbers people rely on stay right.
+
+What to look at:
+
+- **Values in extra.** *"Describe the collection partners."* (`describe_collection`) shows how many records keep values that did not fit (`records_with_extra`) and under which names (`extra_fields`). A name that is a field means values that did not fit that field, for example text in a number field: *"Show the partners without a valid revenue, with their values in extra."*, then correct them with the author or yourself. A name that is not a field is usually a column of an import: if the values matter, ask a space admin to add a field and take them over.
+- **Missing values** in fields people count or add up: *"How many partners have no country?"* Every missing value is a record that no comparison and no sum includes.
+- **Likely duplicates** in a collection without a key: *"Which company names appear more than once in partners?"* (an aggregate that counts per name). Correct or delete the extra records; deleting a record is for good.
+- **The description.** It is what a search finds and what an assistant reads to decide whether the collection answers a question. It should say what the data means, where it comes from, how current and complete it is. If it does not, ask a space admin to improve it.
+- **Nothing that does not belong there.** Credentials, card numbers and IBANs (outside a field marked for them) are refused automatically. Personal data beyond what the collection is for is not recognised: remove such values (`null`) or records, and tell the space admin.
+
+The audit log records who wrote to which collection, with counts and never values, and a record shows when it was last changed, not by whom. So agree with your authors who maintains which collection.
 
 ## Reviewing skills
 
@@ -175,6 +194,7 @@ Only a **space admin or instance admin** can lift a block (`unblock_skill`), and
 - Skim the newest entries (*"Show the newest entries in Support"*) for duplicates, contradictions and weak titles.
 - Check for aged drafts and ask authors to finish or withdraw them.
 - Re-check skills that changed hands or got new versions.
+- Look at the collections of the space: values in extra, missing values in the fields people count with, likely duplicates.
 
 **Quarterly.**
 - Review the content: archive outdated entries, merge duplicates, fix tags. If the skill `knowledge-lint` is released, *"/knowledge-lint the space Support."* produces a report of outdated entries, duplicates, contradictions, broken references, sensitive content and aged drafts, and fixes what you confirm, one change at a time. It never deletes or approves. In spaces with more than 100 entries it works tag by tag and says what it did not check.
@@ -227,3 +247,11 @@ Only a **space admin or instance admin** can lift a block (`unblock_skill`), and
 **A skill uses tools and I am not sure of the class.** Choose the higher class. Ask an instance admin if class C is possible; they publish those anyway.
 
 **A draft contains personal data.** Return it. If it is already visible, archive it to stop it being served, then ask a space admin to delete it for good (that works on archived entries too).
+
+**Do I review records in collections?** No. Records have no drafts and are visible as soon as they are saved. You look after them afterwards: values in extra, missing values, duplicates.
+
+**Why can I not write in a collection of my space?** It is written by admins only, which is the default in a space where approval is mandatory. A space admin can open it to authors and curators.
+
+**Can I add a field or change the key of a collection?** No, that is a schema change for the space admins. Tell them what you found; values parked in extra can be taken over into a new field.
+
+**A record contains personal data that must go.** Delete the record, or remove the value by setting the field to nothing. Both are for good. Where only admins write the collection, ask a space admin.

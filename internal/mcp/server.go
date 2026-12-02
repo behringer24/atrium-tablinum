@@ -21,6 +21,7 @@ import (
 	"github.com/behringer24/atrium-tablinum/internal/allowlist"
 	"github.com/behringer24/atrium-tablinum/internal/audit"
 	"github.com/behringer24/atrium-tablinum/internal/authz"
+	"github.com/behringer24/atrium-tablinum/internal/collections"
 	"github.com/behringer24/atrium-tablinum/internal/docs"
 	"github.com/behringer24/atrium-tablinum/internal/edition"
 	"github.com/behringer24/atrium-tablinum/internal/embed"
@@ -81,6 +82,8 @@ type Deps struct {
 	Docs   *docs.Store
 	// Skills serves the skill tools; nil = no skill registry.
 	Skills *skills.Store
+	// Collections serves the collection tools; nil = no collections.
+	Collections *collections.Store
 	// Edition is the edition of the running build, shown by server_info; nil = Community.
 	Edition edition.Running
 	// Quota serves admin_quotas and the usage shown to space admins; nil = not managed.
@@ -244,7 +247,7 @@ func (s *Server) serverFor(r *http.Request) *mcp.Server {
 	cur, err := s.teamSpacesAtLeast(r.Context(), a, authz.Curator)
 	s.registerCuratorTools(ms, err == nil && len(cur) > 0)
 	admin, err := s.adminSpaces(r.Context(), a)
-	s.registerSpaceAdminTools(ms, err == nil && len(admin) > 0)
+	s.registerSpaceAdminTools(ms, (err == nil && len(admin) > 0) || s.managesCollection(r.Context(), a))
 	if u.InstanceAdmin {
 		s.registerInstanceAdminTools(ms)
 	}
@@ -350,9 +353,28 @@ func (s *Server) allowed(ctx context.Context, min tier, a docs.Actor) bool {
 		return err == nil && len(cur) > 0
 	case tierSpaceAdmin:
 		admin, err := s.adminSpaces(ctx, a)
-		return err == nil && len(admin) > 0
+		return (err == nil && len(admin) > 0) || s.managesCollection(ctx, a)
 	}
 	return true
+}
+
+// managesCollection says whether the caller administers a collection of a team space. Where the edition gives a
+// collection members of its own, its admins need not administer the space and manage those members with the
+// tools of space admins, which then find only that collection.
+func (s *Server) managesCollection(ctx context.Context, a docs.Actor) bool {
+	if s.Collections == nil || !a.Roles.Any(authz.Admin) {
+		return false
+	}
+	list, err := s.Collections.Visible(ctx, a, false)
+	if err != nil {
+		return false
+	}
+	for _, c := range list {
+		if !c.Personal && collections.CanManage(a, c) {
+			return true
+		}
+	}
+	return false
 }
 
 // adminSpaces lists the team spaces the actor administers (all of them for instance
@@ -391,6 +413,7 @@ func translate(tool string, err error) error {
 	case errors.Is(err, docs.ErrNotFound), errors.Is(err, spaces.ErrNotFound), errors.Is(err, users.ErrNotFound), errors.Is(err, skills.ErrNotFound):
 		return errors.New("not found")
 	case errors.Is(err, docs.ErrForbidden), errors.Is(err, docs.ErrQuota), errors.Is(err, docs.ErrConflict),
+		errors.Is(err, collections.ErrInvalid), errors.Is(err, collections.ErrUploadGone),
 		errors.Is(err, docs.ErrNeedsApproval), errors.Is(err, docs.ErrOwnDraft), errors.Is(err, docs.ErrRule), errors.Is(err, docs.ErrManaged), errors.Is(err, ingest.ErrInvalid), errors.Is(err, ingest.ErrTooLarge),
 		errors.Is(err, search.ErrInvalid), errors.Is(err, errUser), errors.Is(err, errNoPermission),
 		errors.Is(err, spaces.ErrInvalid), errors.Is(err, spaces.ErrSlugTaken), errors.Is(err, spaces.ErrNotTeam),

@@ -94,6 +94,16 @@ Atrium distinguishes four types of entries, and your assistant takes them into a
 | Recommendation | A suggested way of working |
 | Experience | Findings from practical work |
 
+### Lists, counts and sums
+
+Some questions need a complete answer rather than the best hits. Where your organisation keeps such facts in a **collection** (partners, licences, an inventory), ask for them directly:
+
+> *How many active partners do we have in France?*
+>
+> *Which software licences expire in the next 90 days?*
+
+The assistant queries the collection exactly and tells you how many records had no value for what you asked. *"Which collections are there in Atrium?"* shows what exists. See [Collections](01-user.md#collections-exact-lists-counts-and-sums) in the everyday use guide.
+
 ## 3. Your personal space
 
 Every user has a personal space. Keep there what you want to reuse across chats without sharing it, for example work notes and checklists, insights from your day, project thoughts and drafts. You can use it without any role.
@@ -247,6 +257,9 @@ It may be in a space you may not read, it may still wait for approval, or it may
 
 **Can I correct wrong information?**
 Yes, if your role allows it. Otherwise ask a curator of the space to correct the entry.
+
+**What if I need a complete list or an exact number?**
+Ask for it. If your organisation keeps those facts in a collection, the assistant gives you the complete list or the exact count from it; a search alone returns only the best matching sections.
 
 **Do I have to open Atrium separately?**
 No. You use it in the conversation with your assistant.

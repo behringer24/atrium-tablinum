@@ -104,13 +104,27 @@ ORDER BY m.principal_type DESC, 5, 3`, space)
 	return out, rows.Err()
 }
 
+// requireTeam accepts team spaces and the collections of team spaces: both can have members of their
+// own. Whether a caller may give a collection members is decided by the MCP layer (the edition).
 func (s *Store) requireTeam(ctx context.Context, id uuid.UUID) error {
 	sp, err := s.GetByID(ctx, id)
 	if err != nil {
 		return err
 	}
-	if sp.Type != "team" {
-		return ErrNotTeam
+	switch sp.Type {
+	case TypeTeam:
+		return nil
+	case TypeCollection:
+		if sp.ParentID == nil {
+			return ErrNotTeam
+		}
+		parent, err := s.GetByID(ctx, *sp.ParentID)
+		if err != nil {
+			return err
+		}
+		if parent.Type == TypeTeam {
+			return nil
+		}
 	}
-	return nil
+	return ErrNotTeam
 }

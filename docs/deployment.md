@@ -70,7 +70,7 @@ For MCP (Streamable HTTP/SSE) and OAuth to work:
 2. **No buffering** of responses (SSE): nginx `proxy_buffering off`, Traefik/Caddy: the default is fine, with Caddy possibly `flush_interval -1`.
 3. **Long read timeouts** (≥ 1 h) for open streams.
 4. Set `Host`, `X-Forwarded-For`, `X-Forwarded-Proto`.
-5. Request size at least `policy.max_document_bytes` + overhead (e.g. 2 MB).
+5. Request size at least `policy.max_document_bytes` + overhead (e.g. 2 MB). Only the one-time upload links of collection imports (`POST /import/...`) carry whole CSV files: allow `collections.max_upload_bytes` (100 MB by default) for that path alone, without request buffering if the proxy offers it ([collections.md](collections.md#imports)). Without it, imports still work through the chat, and an upload larger than the proxy allows is refused with 413.
 6. HTTP/1.1 to the upstream, do not hard-code the `Connection` header to `upgrade`.
 
 ### nginx (existing instance, variant B)
@@ -91,9 +91,23 @@ location / {
     proxy_read_timeout 3600s;
     client_max_body_size 2m;
 }
+
+# One-time upload links of collection imports carry a whole CSV file.
+location /import/ {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Host              $host;
+    proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Connection        "";
+
+    proxy_request_buffering off;
+    proxy_read_timeout 600s;
+    client_max_body_size 100m;             # collections.max_upload_bytes
+}
 ```
 
-More ready-made examples: `deploy/examples/traefik-labels.yml` and `deploy/examples/Caddyfile`.
+The bundled nginx of variant A (`deploy/nginx/knowledge.conf.template`) has both blocks. More ready-made examples: `deploy/examples/traefik-labels.yml` (Traefik sets no body limit by default) and `deploy/examples/Caddyfile` (2 MB, 100 MB for `/import/`).
 
 ## Implementation decisions
 

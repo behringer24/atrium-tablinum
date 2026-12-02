@@ -21,7 +21,7 @@ var (
 	ErrSlugTaken = errors.New("slug is already taken")
 	ErrInvalid   = errors.New("invalid input")
 	ErrNotTeam   = errors.New("team spaces only")
-	ErrNotEmpty  = errors.New("space still holds entries, skills or sub-spaces")
+	ErrNotEmpty  = errors.New("space still holds entries, skills, sub-spaces or collections")
 )
 
 var slugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,62}$`)
@@ -31,12 +31,26 @@ type Space struct {
 	Slug            string
 	Name            string
 	Description     string
-	Type            string // personal | team
+	Type            string // personal | team | collection
 	OwnerUserID     *uuid.UUID
 	RequireApproval bool
 	DefaultRole     authz.Role // None = no access for non-members
 	Archived        bool
+	// ParentID is the space above this one: the parent of a sub-space, or the team or personal space
+	// a collection belongs to. Nil for a root.
+	ParentID *uuid.UUID
 }
+
+// Space types.
+const (
+	TypePersonal   = "personal"
+	TypeTeam       = "team"
+	TypeCollection = "collection"
+)
+
+// IsCollection reports whether the space is a collection: a node below a team or personal space
+// that holds records (package collections) and no entries, skills or sub-spaces.
+func (sp Space) IsCollection() bool { return sp.Type == TypeCollection }
 
 type Store struct {
 	pool *pgxpool.Pool
@@ -54,10 +68,21 @@ func (s *Store) changed() {
 	}
 }
 
+// Changed is called by other packages that create, archive or delete a space in a transaction of
+// their own (collections), after the commit.
+func (s *Store) Changed() { s.changed() }
+
 const spaceSelect = `
 SELECT id, slug, name, description, type, owner_user_id, require_approval,
-       COALESCE(default_role, ''), status = 'archived'
+       COALESCE(default_role, ''), status = 'archived', parent_id
 FROM spaces `
+
+// Returning is the RETURNING clause whose columns Scan reads.
+const Returning = `RETURNING id, slug, name, description, type, owner_user_id, require_approval, COALESCE(default_role, ''), status = 'archived', parent_id`
+
+// Scan reads one space from a row of spaceSelect or Returning (for other packages that write spaces
+// inside their own transaction).
+func Scan(row pgx.Row) (Space, error) { return scan(row) }
 
 func scan(row pgx.Row) (Space, error) {
 	var (
@@ -65,7 +90,7 @@ func scan(row pgx.Row) (Space, error) {
 		def string
 	)
 	err := row.Scan(&sp.ID, &sp.Slug, &sp.Name, &sp.Description, &sp.Type, &sp.OwnerUserID,
-		&sp.RequireApproval, &def, &sp.Archived)
+		&sp.RequireApproval, &def, &sp.Archived, &sp.ParentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Space{}, ErrNotFound
 	}
@@ -81,9 +106,11 @@ func (s *Store) GetBySlug(ctx context.Context, slug string) (Space, error) {
 	return scan(s.pool.QueryRow(ctx, spaceSelect+`WHERE slug = $1`, strings.ToLower(strings.TrimSpace(slug))))
 }
 
-// ListByIDs returns the given spaces (used with the IDs from authz.Roles) ordered by name.
+// ListByIDs returns the given spaces (used with the IDs from authz.Roles) ordered by name. The roles
+// also hold collections, which are nodes of the space tree but no places for entries or skills: they
+// are left out here and listed by package collections.
 func (s *Store) ListByIDs(ctx context.Context, ids []uuid.UUID) ([]Space, error) {
-	rows, err := s.pool.Query(ctx, spaceSelect+`WHERE id = ANY($1::uuid[]) ORDER BY type DESC, name`, ids)
+	rows, err := s.pool.Query(ctx, spaceSelect+`WHERE id = ANY($1::uuid[]) AND type <> 'collection' ORDER BY type DESC, name`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +156,7 @@ func (s *Store) CreateTeam(ctx context.Context, p CreateParams) (Space, error) {
 	sp, err := scan(s.pool.QueryRow(ctx, `
 INSERT INTO spaces (slug, name, description, type, require_approval, default_role)
 VALUES ($1, $2, $3, 'team', $4, NULLIF($5, ''))
-RETURNING id, slug, name, description, type, owner_user_id, require_approval, COALESCE(default_role, ''), status = 'archived'`,
+`+Returning,
 		p.Slug, strings.TrimSpace(p.Name), p.Description, p.RequireApproval, p.DefaultRole.String()))
 	if isUnique(err) {
 		return Space{}, ErrSlugTaken
@@ -166,7 +193,7 @@ UPDATE spaces SET
   require_approval = COALESCE($4, require_approval),
   default_role     = CASE WHEN $5 THEN NULLIF($6, '') ELSE default_role END
 WHERE id = $1 AND type = 'team'
-RETURNING id, slug, name, description, type, owner_user_id, require_approval, COALESCE(default_role, ''), status = 'archived'`,
+`+Returning,
 		id, p.Name, p.Description, p.RequireApproval, setDef, def))
 	if errors.Is(err, ErrNotFound) {
 		return Space{}, s.notFoundOrNotTeam(ctx, id)
@@ -188,7 +215,7 @@ func (s *Store) ConvertPersonal(ctx context.Context, id uuid.UUID, p CreateParam
 UPDATE spaces SET type = 'team', owner_user_id = NULL, slug = $2, name = $3, description = $4,
   require_approval = $5, default_role = NULLIF($6, '')
 WHERE id = $1 AND type = 'personal'
-RETURNING id, slug, name, description, type, owner_user_id, require_approval, COALESCE(default_role, ''), status = 'archived'`,
+`+Returning,
 		id, p.Slug, strings.TrimSpace(p.Name), p.Description, p.RequireApproval, p.DefaultRole.String()))
 	if isUnique(err) {
 		return Space{}, ErrSlugTaken
