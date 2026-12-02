@@ -152,7 +152,7 @@ type spaceMembersOut struct {
 }
 
 func (s *Server) spaceMembers(ctx context.Context, c *call, in spaceRef) (spaceMembersOut, error) {
-	sp, err := s.memberSpace(ctx, c.Actor, in.Space)
+	sp, err := s.memberSpace(ctx, c.Actor, in.Space, false)
 	if err != nil {
 		return spaceMembersOut{}, err
 	}
@@ -168,6 +168,20 @@ func (s *Server) spaceMembers(ctx context.Context, c *call, in spaceRef) (spaceM
 	links, err := s.spaceLinks(ctx)
 	if err != nil {
 		return spaceMembersOut{}, err
+	}
+	if sp.IsCollection() {
+		// A collection is a node below its space and takes over its memberships, and its default role,
+		// while it inherits.
+		l, err := s.collectionLink(ctx, sp)
+		if err != nil {
+			return spaceMembersOut{}, err
+		}
+		links[sp.ID] = l
+		if l.inherit && sp.DefaultRole == authz.None && sp.ParentID != nil {
+			if up, err := s.Spaces.GetByID(ctx, *sp.ParentID); err == nil {
+				out.DefaultRole = up.DefaultRole.String()
+			}
+		}
 	}
 	if l := links[sp.ID]; l.parent != nil {
 		inherit := l.inherit
@@ -190,7 +204,8 @@ func (s *Server) spaceMembers(ctx context.Context, c *call, in spaceRef) (spaceM
 			out.InheritedMembers = append(out.InheritedMembers, memberInfo{Type: m.PrincipalType, Name: m.Name, Role: m.Role.String(), Former: m.Former, From: from})
 		}
 	}
-	if s.Quota != nil {
+	// The limits of a collection are those of its space.
+	if s.Quota != nil && !sp.IsCollection() {
 		if qt, err := s.quotaTargetFor(ctx, quota.Space, sp.Name, sp, quota.Overrides{}); err == nil {
 			out.Quota = qt.Limits
 		}
@@ -210,7 +225,7 @@ func (s *Server) spaceAddMember(ctx context.Context, c *call, in addMemberIn) (m
 	if err != nil {
 		return messageOut{}, err
 	}
-	sp, err := s.memberSpace(ctx, c.Actor, in.Space)
+	sp, err := s.memberSpace(ctx, c.Actor, in.Space, true)
 	if err != nil {
 		return messageOut{}, err
 	}
@@ -238,7 +253,7 @@ func (s *Server) spaceRemoveMember(ctx context.Context, c *call, in removeMember
 	if !in.Confirm {
 		return messageOut{}, userErr("Removing needs a confirmation: ask the user and then call again with confirm=true.")
 	}
-	sp, err := s.memberSpace(ctx, c.Actor, in.Space)
+	sp, err := s.memberSpace(ctx, c.Actor, in.Space, false)
 	if err != nil {
 		return messageOut{}, err
 	}

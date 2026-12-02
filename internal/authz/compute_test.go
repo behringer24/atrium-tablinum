@@ -98,3 +98,30 @@ func TestCompute(t *testing.T) {
 		}
 	})
 }
+
+// A collection archived on its own keeps its admins and nobody else; one in a personal space stays the owner's.
+func TestComputeArchivedCollection(t *testing.T) {
+	me := uuid.New()
+	shelved := func(member, def Role) spaceRow {
+		return spaceRow{ID: uuid.New(), MemberRole: member, DefaultRole: def, Archived: true, ArchivedCollection: true}
+	}
+	cases := []struct {
+		name string
+		u    users.User
+		row  spaceRow
+		want Role
+	}{
+		{"its admin", users.User{ID: me, Active: true}, shelved(Admin, None), Admin},
+		{"an author", users.User{ID: me, Active: true}, shelved(Author, Reader), None},
+		{"everybody by default", users.User{ID: me, Active: true}, shelved(None, Author), None},
+		{"instance admin", users.User{ID: me, Active: true, InstanceAdmin: true}, shelved(None, None), Admin},
+		{"owner of the personal space", users.User{ID: me, Active: true}, spaceRow{ID: uuid.New(), Personal: true, Owner: &me, Archived: true, ArchivedCollection: true}, Admin},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := compute(tc.u, []spaceRow{tc.row}).Role(tc.row.ID); got != tc.want {
+				t.Errorf("role = %v, expected %v", got, tc.want)
+			}
+		})
+	}
+}

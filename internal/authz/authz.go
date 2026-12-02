@@ -35,6 +35,10 @@ type spaceRow struct {
 	// NoInherit stops the lookup of memberships at this space: it does not take over what the
 	// spaces above grant. The zero value inherits.
 	NoInherit bool
+	// ArchivedCollection marks a collection archived on its own while its space is active (Archived is
+	// set too). Unlike an archived space it keeps its admins, computed as if it were active, so that the
+	// people who manage it restore or delete it; every other role ends.
+	ArchivedCollection bool
 }
 
 // inheritedRole returns the membership role the user holds in s through the hierarchy: the role of
@@ -80,12 +84,12 @@ func compute(u users.User, rows []spaceRow) Roles {
 	for _, s := range rows {
 		if s.Personal {
 			// Only the owner, never members, defaults or instance admins.
-			if s.Owner != nil && *s.Owner == u.ID && !s.Archived {
+			if s.Owner != nil && *s.Owner == u.ID && (!s.Archived || s.ArchivedCollection) {
 				roles[s.ID] = Admin
 			}
 			continue
 		}
-		if s.Archived {
+		if s.Archived && !s.ArchivedCollection {
 			// Archived team spaces exist only for instance admins.
 			if u.InstanceAdmin {
 				roles[s.ID] = Admin
@@ -108,6 +112,9 @@ func compute(u users.User, rows []spaceRow) Roles {
 		if u.IsService() && role > ServiceMaxRole {
 			role = ServiceMaxRole
 		}
+		if s.ArchivedCollection && role < Admin {
+			continue // an archived collection keeps only its admins, who restore or delete it
+		}
 		if role > None {
 			roles[s.ID] = role
 		}
@@ -119,7 +126,8 @@ func compute(u users.User, rows []spaceRow) Roles {
 // node below the space it belongs to and is computed like any other node, with three additions taken from
 // its parent p: in a personal space it belongs to the owner of that space alone (it is loaded as personal,
 // with the owner of p and without a parent); without a default role of its own it takes the one of p
-// while it inherits; and it counts as archived when p is.
+// while it inherits; and it counts as archived when p is. A collection archived on its own (p active) is
+// marked as such: it keeps its admins.
 const rolesQuery = `
 SELECT s.id,
   s.type = 'personal' OR (s.type = 'collection' AND p.type = 'personal'),
@@ -134,7 +142,8 @@ SELECT s.id,
      WHERE m.space_id = s.id
        AND ((m.principal_type = 'user'  AND m.principal_id = $1)
          OR (m.principal_type = 'group' AND m.principal_id IN (SELECT group_id FROM group_members WHERE user_id = $1)))
-  ), 0)
+  ), 0),
+  COALESCE(s.type = 'collection' AND s.status = 'archived' AND p.status <> 'archived', false)
 FROM spaces s LEFT JOIN spaces p ON p.id = s.parent_id`
 
 type cacheEntry struct {
@@ -222,7 +231,7 @@ func (c *Checker) load(ctx context.Context, userID uuid.UUID) ([]spaceRow, error
 			def      string
 			memberAs int
 		)
-		if err := pgRows.Scan(&r.ID, &r.Personal, &r.Owner, &def, &r.Archived, &r.Parent, &r.NoInherit, &memberAs); err != nil {
+		if err := pgRows.Scan(&r.ID, &r.Personal, &r.Owner, &def, &r.Archived, &r.Parent, &r.NoInherit, &memberAs, &r.ArchivedCollection); err != nil {
 			return nil, err
 		}
 		r.DefaultRole, _ = ParseRole(def)

@@ -270,7 +270,7 @@ func (s *Server) describeCollection(ctx context.Context, c *call, in collectionR
 	out := describeOut{Slug: col.Slug, Name: col.Name, Space: collectionSpaceName(col), Description: col.Description,
 		SchemaVersion: col.Version, Fields: toFieldOut(col.Schema), Key: col.Schema.Key, Compare: col.Schema.Compare,
 		WritesBy: writesBy(col), CanWrite: !col.Archived && role >= col.WriteRole(),
-		CanManage: role == authz.Admin || c.Actor.Roles.Role(col.Parent.ID) == authz.Admin, Archived: col.Archived,
+		CanManage: collections.CanManage(c.Actor, col), Archived: col.Archived,
 		Records: st.Objects, WithExtra: st.WithExtra, ExtraFields: st.ExtraFields, Operators: operatorsHelp, Notice: collectionNotice}
 	if role > authz.None {
 		out.Role = role.String()
@@ -829,9 +829,11 @@ func (s *Server) collectionMembers() bool {
 	return s.Edition != nil && edition.CollectionMembers(s.Edition)
 }
 
-// memberSpace resolves the space of the member tools: a team space the caller administers or, where the
-// edition allows members of a collection, a collection of a team space the caller manages.
-func (s *Server) memberSpace(ctx context.Context, a docs.Actor, ref string) (*spaces.Space, error) {
+// memberSpace resolves the space of the member tools: a team space the caller administers or a collection
+// of a team space the caller manages. A collection gets members of its own (grant) only where the edition
+// allows them. Listing and removing such members works without that too, as long as the collection has
+// some (left from an edition that allowed them): taking a right back is never refused.
+func (s *Server) memberSpace(ctx context.Context, a docs.Actor, ref string, grant bool) (*spaces.Space, error) {
 	sp, err := s.adminSpace(ctx, a, ref)
 	if err == nil || s.Collections == nil || !errors.Is(err, docs.ErrNotFound) {
 		return sp, err
@@ -840,17 +842,42 @@ func (s *Server) memberSpace(ctx context.Context, a docs.Actor, ref string) (*sp
 	if cerr != nil || col.Personal {
 		return nil, err
 	}
-	if a.Roles.Role(col.ID) != authz.Admin && a.Roles.Role(col.Parent.ID) != authz.Admin {
+	if !collections.CanManage(a, col) {
 		return nil, err
 	}
 	if !s.collectionMembers() {
-		return nil, userErr(fmt.Sprintf("%s is a collection: in the Community edition it has exactly the members and roles of its space %s. Add members to the space instead.", col.Name, col.Parent.Name))
+		own := false
+		if !grant {
+			ms, err := s.Spaces.Members(ctx, col.ID)
+			if err != nil {
+				return nil, err
+			}
+			own = len(ms) > 0
+		}
+		if !own {
+			where := "in this edition"
+			if s.Edition == nil || s.Edition.Name() == edition.Community {
+				where = "in the Community edition"
+			}
+			return nil, userErr(fmt.Sprintf("%s is a collection: %s it has exactly the members and roles of its space %s. Add members to the space instead.", col.Name, where, col.Parent.Name))
+		}
 	}
 	node, err := s.Spaces.GetByID(ctx, col.ID)
 	if err != nil {
 		return nil, err
 	}
 	return &node, nil
+}
+
+// collectionLink is the place of a collection below its space for the member list: it takes over the
+// memberships of the space while it inherits.
+func (s *Server) collectionLink(ctx context.Context, sp *spaces.Space) (spaceLinkRow, error) {
+	l := spaceLinkRow{parent: sp.ParentID}
+	if s.Pool == nil {
+		return l, nil
+	}
+	err := s.Pool.QueryRow(ctx, `SELECT inherit_members FROM spaces WHERE id = $1`, sp.ID).Scan(&l.inherit)
+	return l, err
 }
 
 // collectionsBelow returns the collections the caller may read whose space is one of the given ones, so that

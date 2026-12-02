@@ -146,11 +146,13 @@ var defaultDescriptions = map[string]string{
 		`After loading, summarize the state and continue with the next steps.`,
 
 	"space_members": `Shows members and roles of a space the user manages as space admin, ` +
-		`including the approval requirement and the default role for everyone logged in.`,
+		`including the approval requirement and the default role for everyone logged in. ` +
+		`It also takes a collection (slug or name) that has members of its own, and shows them next to the members it takes over from its space.`,
 
 	"space_add_member": `Adds a user (user_email) or a group (group) to a space the user manages as space admin, ` +
 		`with a role, or changes their role: reader (read), author (save), curator (approve), admin (manage). ` +
-		`ONLY on explicit instruction. Users must have logged in at least once beforehand.`,
+		`ONLY on explicit instruction. Users must have logged in at least once beforehand. ` +
+		`Where the edition allows it, a collection (slug or name) gets members of its own this way; in the Community edition a collection has exactly the members of its space.`,
 
 	"space_remove_member": `Removes a user or a group from a managed space. ONLY on explicit instruction; ` +
 		`ask the user first and call with confirm=true only after confirmation.`,
@@ -169,7 +171,8 @@ var defaultDescriptions = map[string]string{
 
 	"admin_rights_report": `Reports who holds which role where (instance admin, read-only): the instance admins and whether they read the content of all spaces, ` +
 		`for every team space its default role, approval setting and all members and groups with their role, plus hints such as a space without admin ` +
-		`or open to everyone. Personal spaces are not part of it.`,
+		`or open to everyone, and under each space the collections whose rights differ from it (members of their own, or closed to the members of the space). ` +
+		`Personal spaces are not part of it.`,
 
 	"admin_delete_space": `Deletes an EMPTY team space for good (instance admin): members, default role and quota settings go with it. ` +
 		`A space that still holds entries (any status, archived ones included) or skills is refused; archive it instead. ` +

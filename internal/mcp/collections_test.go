@@ -2,12 +2,14 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/behringer24/atrium-tablinum/internal/authz"
@@ -241,5 +243,99 @@ func TestPersonalCollectionStaysPrivate(t *testing.T) {
 		if tool.Name == "query_objects" && !tool.Annotations.ReadOnlyHint || tool.Name == "write_objects" && tool.Annotations.ReadOnlyHint {
 			t.Fatalf("read-only hint of %s", tool.Name)
 		}
+	}
+}
+
+// Members of a collection's own that an edition gave it stay in effect in this edition (for example after a
+// licence ended): they can be listed and removed, never added, and the rights report shows them.
+func TestCollectionMembersLeftFromAnEdition(t *testing.T) {
+	e := setup(t, 0)
+	e.team(t, "sales", "Sales", false, map[string]authz.Role{"lead@x.de": authz.Admin, "viewer@x.de": authz.Reader})
+	lead := e.session(t, "lead@x.de")
+	boss := e.session(t, "boss@x.de")
+	e.mustCall(t, lead, "manage_collection", map[string]any{"action": "create", "space": "sales", "name": "Partners", "fields": partnerFields, "key": []any{"partner_id"}})
+	members := map[string]any{"space": "partners"}
+	if _, msg := e.call(t, lead, "space_members", members); !strings.Contains(msg, "Community edition") {
+		t.Fatalf("members of a collection without entries: %q", msg)
+	}
+	if out := e.mustCall(t, boss, "admin_rights_report", nil); strings.Contains(fmt.Sprint(out["spaces"]), "partners") {
+		t.Fatalf("a collection without rights of its own is in the rights report: %v", out["spaces"])
+	}
+
+	// An entry left from an edition that allowed it: the viewer writes records there.
+	viewer := e.session(t, "viewer@x.de")
+	u, err := e.users.GetByEmail(e.ctx, "viewer@x.de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.srv.Pool.Exec(e.ctx, `INSERT INTO space_members (space_id, principal_type, principal_id, role)
+SELECT id, 'user', $1, 'author' FROM spaces WHERE slug = 'partners'`, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.srv.Checker.InvalidateAll()
+	e.mustCall(t, viewer, "write_objects", map[string]any{"collection": "partners", "records": []any{
+		map[string]any{"data": map[string]any{"partner_id": "P-1", "company_name": "Alpha"}}}})
+
+	out := e.mustCall(t, lead, "space_members", members)
+	if !strings.Contains(fmt.Sprint(out["members"]), "viewer@x.de") || !strings.Contains(fmt.Sprint(out["inherited_members"]), "lead@x.de") || out["inherit_members"] != true {
+		t.Fatalf("members of the collection: %v", out)
+	}
+	if _, msg := e.call(t, lead, "space_add_member", map[string]any{"space": "partners", "user_email": "boss@x.de", "role": "reader"}); !strings.Contains(msg, "Community edition") {
+		t.Fatalf("adding to a collection: %q", msg)
+	}
+	report := e.mustCall(t, boss, "admin_rights_report", nil)
+	if !strings.Contains(fmt.Sprint(report["spaces"]), "partners") || !strings.Contains(fmt.Sprint(report["note"]), "collection") {
+		t.Fatalf("the rights report does not show the collection: %v", report)
+	}
+
+	// Closed to its space without an admin of its own: the report points it out.
+	if _, err := e.srv.Pool.Exec(e.ctx, `UPDATE spaces SET inherit_members = false WHERE slug = 'partners'`); err != nil {
+		t.Fatal(err)
+	}
+	e.srv.Checker.InvalidateAll()
+	if findings := fmt.Sprint(e.mustCall(t, boss, "admin_rights_report", nil)["findings"]); !strings.Contains(findings, "sales/partners") {
+		t.Fatalf("findings: %s", findings)
+	}
+	if _, msg := e.call(t, lead, "describe_collection", map[string]any{"collection": "partners"}); msg != "not found" {
+		t.Fatalf("the admin of the space reaches a closed collection: %q", msg)
+	}
+	if _, err := e.srv.Pool.Exec(e.ctx, `UPDATE spaces SET inherit_members = true WHERE slug = 'partners'`); err != nil {
+		t.Fatal(err)
+	}
+	e.srv.Checker.InvalidateAll()
+
+	// Taking the entry back works; then the collection has the members of its space again.
+	e.mustCall(t, lead, "space_remove_member", map[string]any{"space": "partners", "user_email": "viewer@x.de", "confirm": true})
+	if _, msg := e.call(t, viewer, "write_objects", map[string]any{"collection": "partners", "records": []any{
+		map[string]any{"data": map[string]any{"partner_id": "P-2", "company_name": "Beta"}}}}); !strings.Contains(msg, "permission") {
+		t.Fatalf("the reader still writes: %q", msg)
+	}
+	if _, msg := e.call(t, lead, "space_members", members); !strings.Contains(msg, "Community edition") {
+		t.Fatalf("members after the last entry is gone: %q", msg)
+	}
+}
+
+// A service account works with the records of a space where somebody gave it a role, like a person with that
+// role, and never manages a collection (it holds curator at most).
+func TestServiceAccountAndCollections(t *testing.T) {
+	e := setup(t, 0)
+	sales := e.team(t, "sales", "Sales", false, map[string]authz.Role{"lead@x.de": authz.Admin})
+	e.team(t, "other", "Other", false, map[string]authz.Role{"lead@x.de": authz.Admin})
+	lead := e.session(t, "lead@x.de")
+	e.mustCall(t, lead, "manage_collection", map[string]any{"action": "create", "space": "sales", "name": "Partners", "fields": partnerFields, "key": []any{"partner_id"}})
+	e.mustCall(t, lead, "manage_collection", map[string]any{"action": "create", "space": "other", "name": "Elsewhere", "fields": []any{map[string]any{"name": "name", "type": "text"}}})
+	id := e.serviceAccount(t, "crm", map[uuid.UUID]authz.Role{sales.ID: authz.Curator})
+	svc := e.serviceSession(t, id, "crm")
+
+	res := e.mustCall(t, svc, "write_objects", map[string]any{"collection": "partners", "mode": "upsert", "records": []any{
+		map[string]any{"data": map[string]any{"partner_id": "P-1", "company_name": "Alpha"}}}})
+	if res["written"] != true {
+		t.Fatalf("service account write: %v", res)
+	}
+	if _, msg := e.call(t, svc, "manage_collection", map[string]any{"action": "update", "collection": "partners", "description": "changed"}); msg == "" {
+		t.Fatal("a service account managed a collection")
+	}
+	if _, msg := e.call(t, svc, "query_objects", map[string]any{"collection": "elsewhere"}); msg != "not found" {
+		t.Fatalf("a service account read a collection of a space it has no role in: %q", msg)
 	}
 }

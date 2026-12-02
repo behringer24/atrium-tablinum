@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/behringer24/atrium-tablinum/internal/authz"
 	"github.com/behringer24/atrium-tablinum/internal/chunk"
@@ -35,17 +36,19 @@ func (fakeEmbedder) Embed(_ context.Context, texts []string) ([][]float32, error
 
 type env struct {
 	ctx     context.Context
+	pool    *pgxpool.Pool
 	users   *users.Store
 	spaces  *spaces.Store
 	checker *authz.Checker
 	quota   *quota.Store
+	docs    *docs.Store
 	store   *collections.Store
 }
 
 func setup(t *testing.T, opt collections.Options) *env {
 	t.Helper()
 	pool := dbtest.NewPool(t)
-	e := &env{ctx: context.Background()}
+	e := &env{ctx: context.Background(), pool: pool}
 	e.users = users.New(pool, users.Options{BootstrapAdmins: []string{"boss@x.de"}, PersonalEnabled: true})
 	e.spaces = spaces.New(pool)
 	e.checker = authz.NewChecker(pool, time.Minute)
@@ -56,8 +59,8 @@ func setup(t *testing.T, opt collections.Options) *env {
 		t.Fatal(err)
 	}
 	e.quota = quota.New(pool, quota.Defaults{})
-	ds := docs.New(pool, e.spaces, ing, docs.Options{Quota: e.quota})
-	e.store = collections.New(pool, e.spaces, ds, e.quota, opt)
+	e.docs = docs.New(pool, e.spaces, ing, docs.Options{Quota: e.quota})
+	e.store = collections.New(pool, e.spaces, e.docs, e.quota, opt)
 	return e
 }
 
@@ -538,5 +541,126 @@ func TestImportFromChatAndUpload(t *testing.T) {
 	}
 	if n, err := e.store.PurgeImports(e.ctx); err != nil || n != 0 {
 		t.Fatalf("purge: %d %v", n, err)
+	}
+}
+
+// A collection with rights of its own: an edition gives it members and can close it to the members of its
+// space (here the entries are written directly). The computed role decides who reads, writes and manages it,
+// also when it is archived. A personal space handed to a successor takes its collections along.
+func TestRightsOfTheirOwnArchiveAndMerge(t *testing.T) {
+	e := setup(t, collections.Options{})
+	hr := e.team(t, "hr", false, map[string]authz.Role{"lead@x.de": authz.Admin, "staff@x.de": authz.Reader})
+	lead := e.actor(t, "lead@x.de")
+	nameOnly := collections.Schema{Fields: []collections.Field{{Name: "name", Type: collections.TypeText, Required: true}}}
+	c, err := e.store.Create(e.ctx, lead, collections.CreateParams{ParentID: hr.ID, Name: "Salaries", Schema: nameOnly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(email string, role authz.Role) {
+		t.Helper()
+		u := e.user(t, email)
+		if err := e.spaces.SetMember(e.ctx, c.ID, spaces.PrincipalUser, u.ID, role, u.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("staff@x.de", authz.Author)
+	set("keeper@x.de", authz.Admin)
+
+	// An entry of its own counts instead of the role from the space.
+	staff := e.actor(t, "staff@x.de")
+	if staff.Roles.Role(c.ID) != authz.Author || staff.Roles.Role(hr.ID) != authz.Reader {
+		t.Fatalf("staff: %v in the collection, %v in the space", staff.Roles.Role(c.ID), staff.Roles.Role(hr.ID))
+	}
+	if _, err := e.store.Write(e.ctx, staff, c.ID, collections.WriteParams{Items: items(map[string]any{"name": "A"})}); err != nil {
+		t.Fatalf("author by an entry of the collection: %v", err)
+	}
+
+	// Closed to the space: its admins neither read nor manage it; the collection's own admin does.
+	if _, err := e.pool.Exec(e.ctx, `UPDATE spaces SET inherit_members = false WHERE id = $1`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.checker.InvalidateAll()
+	lead = e.actor(t, "lead@x.de")
+	if _, err := e.store.Get(e.ctx, lead, c.ID); !errors.Is(err, collections.ErrNotFound) {
+		t.Fatalf("the admin of the space reads a closed collection: %v", err)
+	}
+	if _, err := e.store.SetArchived(e.ctx, lead, c.ID, true); err == nil {
+		t.Fatal("the admin of the space archived a closed collection")
+	}
+	keeper := e.actor(t, "keeper@x.de")
+	got, err := e.store.Get(e.ctx, keeper, c.ID)
+	if err != nil || got.Inherits || !collections.CanManage(keeper, got) {
+		t.Fatalf("own admin: %+v %v", got, err)
+	}
+
+	// Archived, it keeps its admins: the keeper restores it, the others lose it.
+	if _, err := e.store.SetArchived(e.ctx, keeper, c.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	keeper = e.actor(t, "keeper@x.de")
+	if vis, _ := e.store.Visible(e.ctx, keeper, true); len(vis) != 1 {
+		t.Fatalf("the own admin does not see the archived collection: %d", len(vis))
+	}
+	for _, email := range []string{"lead@x.de", "staff@x.de"} {
+		if vis, _ := e.store.Visible(e.ctx, e.actor(t, email), true); len(vis) != 0 {
+			t.Fatalf("%s sees the archived collection", email)
+		}
+	}
+	if _, err := e.store.SetArchived(e.ctx, keeper, c.ID, false); err != nil {
+		t.Fatalf("restore by the own admin: %v", err)
+	}
+
+	// Open again and archived: the admins of the space restore it, as before.
+	if _, err := e.pool.Exec(e.ctx, `UPDATE spaces SET inherit_members = true WHERE id = $1`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.checker.InvalidateAll()
+	if _, err := e.store.SetArchived(e.ctx, e.actor(t, "lead@x.de"), c.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.store.SetArchived(e.ctx, e.actor(t, "lead@x.de"), c.ID, false); err != nil {
+		t.Fatalf("restore by the admin of the space: %v", err)
+	}
+
+	// Merging a personal space moves its collections into the receiver's, within the receiver's limits.
+	anna := e.actor(t, "anna@x.de")
+	pc, err := e.store.Create(e.ctx, anna, collections.CreateParams{ParentID: *anna.User.PersonalSpaceID, Name: "Contacts", Schema: nameOnly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	anna = e.actor(t, "anna@x.de")
+	if _, err := e.store.Write(e.ctx, anna, pc.ID, collections.WriteParams{Items: items(map[string]any{"name": "Max"})}); err != nil {
+		t.Fatal(err)
+	}
+	ben := e.actor(t, "ben@x.de")
+	if _, err := e.store.Create(e.ctx, ben, collections.CreateParams{ParentID: *ben.User.PersonalSpaceID, Name: "Own", Schema: nameOnly}); err != nil {
+		t.Fatal(err)
+	}
+	one, inherit := int64(1), int64(-1)
+	if _, _, err := e.quota.Set(e.ctx, quota.User, ben.User.ID, quota.Patch{Collections: &one}, uuid.Nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.docs.MergePersonal(e.ctx, *anna.User.PersonalSpaceID, ben.User, ben.User.ID); !errors.Is(err, docs.ErrQuota) {
+		t.Fatalf("merge beyond the receiver's collection limit: %v", err)
+	}
+	if got, err := e.store.Get(e.ctx, e.actor(t, "anna@x.de"), pc.ID); err != nil || got.Parent.ID != *anna.User.PersonalSpaceID {
+		t.Fatalf("a refused merge moved the collection: %+v %v", got, err)
+	}
+	if _, _, err := e.quota.Set(e.ctx, quota.User, ben.User.ID, quota.Patch{Collections: &inherit}, uuid.Nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.docs.MergePersonal(e.ctx, *anna.User.PersonalSpaceID, ben.User, ben.User.ID); err != nil {
+		t.Fatal(err)
+	}
+	ben = e.actor(t, "ben@x.de")
+	got, err = e.store.Get(e.ctx, ben, pc.ID)
+	if err != nil || got.Parent.ID != *ben.User.PersonalSpaceID || !got.Personal {
+		t.Fatalf("the receiver does not own the collection: %+v %v", got, err)
+	}
+	if res, err := e.store.Query(e.ctx, ben, pc.ID, collections.Query{Count: true}); err != nil || res.Total == nil || *res.Total != 1 {
+		t.Fatalf("records after the merge: %+v %v", res, err)
+	}
+	if _, err := e.store.Get(e.ctx, e.actor(t, "anna@x.de"), pc.ID); !errors.Is(err, collections.ErrNotFound) {
+		t.Fatalf("the former owner still reads the collection: %v", err)
 	}
 }

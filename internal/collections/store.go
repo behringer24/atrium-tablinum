@@ -108,6 +108,9 @@ type Collection struct {
 	// Personal is set for a collection in a personal space: it belongs to the owner alone.
 	Personal bool
 	Archived bool
+	// Inherits says that the collection takes over the members of its space (inherit_members), which is
+	// the default; an edition can close a collection to them.
+	Inherits bool
 	// AdminsOnly: only admins write records (the default in spaces with mandatory approval);
 	// otherwise authors do.
 	AdminsOnly bool
@@ -137,7 +140,7 @@ func (c Collection) auditSpace() uuid.UUID {
 }
 
 const collectionSelect = `
-SELECT s.id, s.slug, s.name, s.description, s.status = 'archived', s.require_approval, s.parent_id,
+SELECT s.id, s.slug, s.name, s.description, s.status = 'archived', s.inherit_members, s.require_approval, s.parent_id,
        c.schema_version, c.fields, c.key_fields, c.compare_fields, c.document_id, c.migrated_at, c.created_at, c.updated_at
 FROM spaces s JOIN collections c ON c.space_id = s.id `
 
@@ -149,7 +152,7 @@ func scanCollection(r rowScanner) (Collection, uuid.UUID, error) {
 		parent *uuid.UUID
 		fields []byte
 	)
-	err := r.Scan(&c.ID, &c.Slug, &c.Name, &c.Description, &c.Archived, &c.AdminsOnly, &parent,
+	err := r.Scan(&c.ID, &c.Slug, &c.Name, &c.Description, &c.Archived, &c.Inherits, &c.AdminsOnly, &parent,
 		&c.Version, &fields, &c.Schema.Key, &c.Schema.Compare, &c.DocumentID, &c.MigratedAt, &c.CreatedAt, &c.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Collection{}, uuid.Nil, ErrNotFound
@@ -183,10 +186,13 @@ func (s *Store) load(ctx context.Context, q interface {
 	return c, nil
 }
 
-// canManage: admins of the collection and admins of the space it belongs to manage it (create, change,
-// archive, delete). The second also covers an archived collection, in which nobody has a role.
-func canManage(a docs.Actor, c Collection) bool {
-	return a.Roles.Role(c.ID) == authz.Admin || a.Roles.Role(c.Parent.ID) == authz.Admin
+// CanManage says whether the caller manages the collection (change, schema, archive, delete, members): its
+// admins do, computed like every role (internal/authz). While it takes over the members of its space these
+// are the admins of the space, unless an entry of the caller's own in the collection says otherwise; a
+// collection closed to its space (an edition can do that) is managed by its own admins. An archived
+// collection keeps its admins and nobody else.
+func CanManage(a docs.Actor, c Collection) bool {
+	return a.Roles.Role(c.ID) == authz.Admin
 }
 
 // Get returns a collection the caller may read; an archived one only to those who manage it.
@@ -196,7 +202,7 @@ func (s *Store) Get(ctx context.Context, a docs.Actor, id uuid.UUID) (Collection
 		return Collection{}, err
 	}
 	if c.Archived {
-		if !canManage(a, c) {
+		if !CanManage(a, c) {
 			return Collection{}, ErrNotFound
 		}
 		return c, nil
@@ -210,11 +216,12 @@ func (s *Store) Get(ctx context.Context, a docs.Actor, id uuid.UUID) (Collection
 // Visible lists the collections the caller may read, ordered by name; with archived also the archived
 // ones they manage.
 func (s *Store) Visible(ctx context.Context, a docs.Actor, archived bool) ([]Collection, error) {
+	// An archived collection keeps its admins (internal/authz), so the readable ones include the archived
+	// ones the caller manages.
 	ids := a.Roles.Spaces(authz.Reader)
-	admin := a.Roles.Spaces(authz.Admin)
 	rows, err := s.pool.Query(ctx, collectionSelect+`
-WHERE s.type = 'collection' AND (s.id = ANY($1::uuid[]) OR ($2 AND s.parent_id = ANY($3::uuid[])))
-ORDER BY s.name, s.id`, nonNil(ids), archived, nonNil(admin))
+WHERE s.type = 'collection' AND s.id = ANY($1::uuid[])
+ORDER BY s.name, s.id`, nonNil(ids))
 	if err != nil {
 		return nil, err
 	}
@@ -248,7 +255,7 @@ ORDER BY s.name, s.id`, nonNil(ids), archived, nonNil(admin))
 		it.c.Parent = p
 		it.c.Personal = p.Type == spaces.TypePersonal
 		it.c.Archived = it.c.Archived || p.Archived
-		if it.c.Archived && !(archived && canManage(a, it.c)) {
+		if it.c.Archived && !(archived && CanManage(a, it.c)) {
 			continue
 		}
 		if !it.c.Archived && !a.Roles.Can(it.c.ID, authz.Reader) {
@@ -480,7 +487,7 @@ func (s *Store) Update(ctx context.Context, a docs.Actor, id uuid.UUID, p Update
 	if err != nil {
 		return Collection{}, err
 	}
-	if !canManage(a, c) {
+	if !CanManage(a, c) {
 		return Collection{}, ErrForbidden
 	}
 	if c.Archived {
@@ -550,7 +557,7 @@ func (s *Store) SetArchived(ctx context.Context, a docs.Actor, id uuid.UUID, arc
 	if err != nil {
 		return Collection{}, err
 	}
-	if !canManage(a, c) {
+	if !CanManage(a, c) {
 		return Collection{}, ErrForbidden
 	}
 	if c.Parent.Archived {
@@ -586,7 +593,7 @@ func (s *Store) Delete(ctx context.Context, a docs.Actor, id uuid.UUID) (int, er
 	if err != nil {
 		return 0, err
 	}
-	if !canManage(a, c) {
+	if !CanManage(a, c) {
 		return 0, ErrForbidden
 	}
 	tx, err := s.pool.Begin(ctx)

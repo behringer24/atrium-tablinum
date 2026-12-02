@@ -291,7 +291,7 @@ func (s *Store) ChangeSchema(ctx context.Context, a docs.Actor, id uuid.UUID, ch
 	if err != nil {
 		return MigrationReport{}, err
 	}
-	if !canManage(a, c) {
+	if !CanManage(a, c) {
 		return MigrationReport{}, ErrForbidden
 	}
 	if c.Archived {
@@ -548,7 +548,7 @@ func (s *Store) Undo(ctx context.Context, a docs.Actor, id uuid.UUID) (Migration
 	if err != nil {
 		return MigrationReport{}, err
 	}
-	if !canManage(a, c) {
+	if !CanManage(a, c) {
 		return MigrationReport{}, ErrForbidden
 	}
 	tx, err := s.pool.Begin(ctx)

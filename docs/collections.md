@@ -23,10 +23,14 @@ A collection is a node of its own in the space tree, below the space it belongs 
 
 ¹ Where approval is mandatory in the space, only admins write records: records have no drafts, so the rule of the space is kept by letting only those write who may approve. A new collection takes this setting from its space (`admins_only`); an admin can change it, for example to let authors maintain an inventory in a space whose articles need approval.
 
+- **Who manages a collection** is decided by the role in the collection itself, computed like every role: while it takes over the members of its space, the admins of the space are its admins.
 - **Instance admins** are admins of every team space and so of its collections (unless the edition switches the content access of instance admins off). They never see a collection in a personal space.
 - A **collection in a personal space** belongs to the owner alone, like everything there. Its address is random, so that it tells nobody else that it exists.
 - In the **Community edition** a collection has exactly the members and roles of its space. To give other people access to a collection than to its space, put it into a space of its own.
-- Archiving a space hides its collections as well. Deleting a personal space after the grace period of an offboarding deletes its collections; a personal space that is handed over to a team space at offboarding keeps them.
+- In the **Pro edition** with the feature `space_hierarchy`, a collection of a team space can have **members of its own**, like a space below another one: an admin adds them with `space_add_member` and the name of the collection, and an entry in the collection counts instead of the role from the space, upwards and downwards (a reader of the space can be author of one collection, a stranger to the space reader of it). An admin can also **close** a collection to the members of its space (`admin_space_parent`, `inherit_members=false`): then only its own members and instance admins have access, the admins of the space included only if they are members. Details in [Atrium Pro](pro/pro-edition.md#collections-with-members-of-their-own). Members of its own that a collection keeps after a licence ends stay in effect and can be listed and removed, not added.
+- **Archiving** a collection hides it from everybody but its admins, who restore or delete it; it is not found by the search. Archiving a space hides its collections as well.
+- Deleting a personal space after the grace period of an offboarding deletes its collections. A personal space handed on at offboarding (Pro) takes them along: they become collections of the new team space and take over its members, or collections of the successor's personal space (their limits apply).
+- The **rights report** (`admin_rights_report`) lists under each team space the collections whose rights differ from it.
 
 The record tools check the role on every call; the role cache of 30 seconds applies as for all tools.
 

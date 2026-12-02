@@ -119,6 +119,8 @@ vis AS (
     SELECT d.id FROM documents d
     WHERE ` + visible + `
       AND d.kind = ANY($12::text[])
+      -- an archived collection keeps its admins, but it is out of use: its description is not found
+      AND (d.kind <> 'collection' OR NOT EXISTS (SELECT 1 FROM spaces cs WHERE cs.id = d.space_id AND cs.status = 'archived'))
       AND ($9::text[] IS NULL OR d.tags && $9::text[])
       AND ($10::text[] IS NULL OR d.knowledge_type = ANY($10::text[]))
 ),

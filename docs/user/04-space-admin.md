@@ -27,6 +27,7 @@ Do not confuse the two admin roles. A **space admin** manages **one** space. An 
 | Add or change members, users and groups (`space_add_member`) | yes | yes |
 | Remove members (`space_remove_member`) | yes | yes |
 | Arrange spaces below each other (`admin_space_parent`, Pro) | yes, in spaces you administer | yes |
+| Give a collection members of its own, close it to the space (Pro) | yes, in collections you administer | yes |
 | Lift a skill block (`unblock_skill`) | yes | yes |
 | Delete entries for good (`delete_knowledge`) | yes | yes |
 | Create collections, change their settings and fields, undo a migration, archive and delete them (`manage_collection`) | yes | yes |
@@ -147,7 +148,9 @@ A collection belongs to exactly one space and takes its rights from there:
 
 - **Instance admins** count as admins of every team space and so of its collections. They never see a collection in a personal space.
 - **In the Community edition a collection has exactly the members and roles of its space.** To give other people access to a collection than to its space, put it into a space of its own. The member tools refuse a collection and point to its space.
-- **Archiving the space** hides its collections as well. The roles are checked on every call.
+- **In the Pro edition** (feature `space_hierarchy`) a collection of a team space can have **members of its own**: *"Make paul@example.com author of the collection Salaries."* (`space_add_member` with the name of the collection). An entry in the collection counts instead of the role from the space, so a reader of the space can be author of one collection and somebody outside the space reader of it. An admin of the collection manages it and its own members without administering the space. You can also **close** a collection to the members of the space (`admin_space_parent` with `inherit_members=false`; it needs an admin of its own first, because you lose access as well unless you are a member of it). Details in [Atrium Pro](../pro/pro-edition.md#collections-with-members-of-their-own).
+- **Who manages a collection** is decided by the admin role in the collection itself: as long as it takes over the members of the space, that is you.
+- **Archiving** a collection hides it from everybody but its admins, who restore or delete it. **Archiving the space** hides its collections as well. The roles are checked on every call.
 
 ### Creating a collection
 
@@ -360,9 +363,9 @@ Ask an instance admin when you need to:
 
 **Can a group be admin?** Yes, but prefer named people for admin and curator so that responsibility is clear.
 
-**Can a collection have other members than its space?** No. In the Community edition a collection has exactly the members and roles of its space. To show a collection to other people, put it into a space of its own.
+**Can a collection have other members than its space?** Not in the Community edition: there a collection has exactly the members and roles of its space, so to show a collection to other people, put it into a space of its own. In the Pro edition (feature `space_hierarchy`) it can have members of its own and be closed to the space, see [Atrium Pro](../pro/pro-edition.md#collections-with-members-of-their-own).
 
-**Can I restrict a field or some records to a few people?** No. There are no rights per field or per record; everybody who reads the collection reads all of it. Keep sensitive data in a collection of a space with few members.
+**Can I restrict a field or some records to a few people?** No. There are no rights per field or per record; everybody who reads the collection reads all of it. Keep sensitive data in a collection of a space with few members, or, in the Pro edition, in a collection closed to its space.
 
 **Can a schema change lose data?** No. Values that cannot be converted and removed fields go to extra with the reason, a migration needs your confirmation after a dry run, and the last one can be undone for 14 days while no record changed.
 

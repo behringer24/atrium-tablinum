@@ -247,7 +247,7 @@ func (s *Server) serverFor(r *http.Request) *mcp.Server {
 	cur, err := s.teamSpacesAtLeast(r.Context(), a, authz.Curator)
 	s.registerCuratorTools(ms, err == nil && len(cur) > 0)
 	admin, err := s.adminSpaces(r.Context(), a)
-	s.registerSpaceAdminTools(ms, err == nil && len(admin) > 0)
+	s.registerSpaceAdminTools(ms, (err == nil && len(admin) > 0) || s.managesCollection(r.Context(), a))
 	if u.InstanceAdmin {
 		s.registerInstanceAdminTools(ms)
 	}
@@ -353,9 +353,28 @@ func (s *Server) allowed(ctx context.Context, min tier, a docs.Actor) bool {
 		return err == nil && len(cur) > 0
 	case tierSpaceAdmin:
 		admin, err := s.adminSpaces(ctx, a)
-		return err == nil && len(admin) > 0
+		return (err == nil && len(admin) > 0) || s.managesCollection(ctx, a)
 	}
 	return true
+}
+
+// managesCollection says whether the caller administers a collection of a team space. Where the edition gives a
+// collection members of its own, its admins need not administer the space and manage those members with the
+// tools of space admins, which then find only that collection.
+func (s *Server) managesCollection(ctx context.Context, a docs.Actor) bool {
+	if s.Collections == nil || !a.Roles.Any(authz.Admin) {
+		return false
+	}
+	list, err := s.Collections.Visible(ctx, a, false)
+	if err != nil {
+		return false
+	}
+	for _, c := range list {
+		if !c.Personal && collections.CanManage(a, c) {
+			return true
+		}
+	}
+	return false
 }
 
 // adminSpaces lists the team spaces the actor administers (all of them for instance

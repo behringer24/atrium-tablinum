@@ -37,6 +37,19 @@ type rightsSpace struct {
 	Parent           string         `json:"parent,omitempty"`
 	InheritMembers   *bool          `json:"inherit_members,omitempty"`
 	InheritedHolders []rightsHolder `json:"inherited_holders,omitempty"`
+	// Collections lists the collections of the space whose rights differ from it: with members of their own
+	// or without the memberships of the space.
+	Collections []rightsCollection `json:"collections,omitempty"`
+}
+
+// rightsCollection is a collection with members of its own or one that does not take over the members of
+// its space (inherit_members=false).
+type rightsCollection struct {
+	Slug           string         `json:"slug"`
+	Name           string         `json:"name"`
+	Archived       bool           `json:"archived,omitempty"`
+	InheritMembers bool           `json:"inherit_members"`
+	Holders        []rightsHolder `json:"holders"`
 }
 
 type rightsOut struct {
@@ -97,6 +110,13 @@ func (s *Server) adminRightsReport(ctx context.Context, _ *call, _ rightsIn) (ri
 			break
 		}
 	}
+	cols, err := s.collectionRights(ctx, groupSize)
+	if err != nil {
+		return rightsOut{}, err
+	}
+	if len(cols) > 0 {
+		out.Note += rightsCollectionNote
+	}
 	for _, sp := range all {
 		ms := members[sp.ID]
 		rs := rightsSpace{Slug: sp.Slug, Name: sp.Name, Archived: sp.Archived, RequiresApproval: sp.RequireApproval,
@@ -128,9 +148,15 @@ func (s *Server) adminRightsReport(ctx context.Context, _ *call, _ rightsIn) (ri
 				}
 			}
 		}
+		rs.Collections = cols[sp.ID]
 		out.Spaces = append(out.Spaces, rs)
 		if sp.Archived {
 			continue
+		}
+		for _, rc := range rs.Collections {
+			if !rc.Archived && !rc.InheritMembers && !hasActiveAdmin(rc.Holders) {
+				out.Findings = append(out.Findings, fmt.Sprintf("%s/%s: the collection does not take over the members of its space and has no admin of its own (only instance admins can manage it).", sp.Slug, rc.Slug))
+			}
 		}
 		if len(inheritedAdmins) > 0 {
 			out.Findings = append(out.Findings, fmt.Sprintf("%s: the admin role of %s is inherited from the space above; inherit_members=false would stop that.", sp.Slug, strings.Join(inheritedAdmins, ", ")))
@@ -157,6 +183,72 @@ func (s *Server) adminRightsReport(ctx context.Context, _ *call, _ rightsIn) (ri
 const rightsHierarchyNote = " A space below another one also inherits the memberships of the spaces above it unless inherit_members is false: " +
 	"the nearest space with an entry for a user decides, and the inherited holders are listed with the space they come from. " +
 	"A user with an entry of their own in a nearer space has that one instead, also when a group they belong to holds another role further up."
+
+// rightsCollectionNote is added to the note once a collection has rights of its own.
+const rightsCollectionNote = " A collection takes the rights of its space. The collections listed under a space differ from it: " +
+	"an entry of their own counts for that user or group, as in a space below another one, and with inherit_members=false only their own members have access."
+
+// collectionRights loads, by space, the collections of team spaces whose rights differ from their space:
+// with members of their own or without the memberships of the space.
+func (s *Server) collectionRights(ctx context.Context, groupSize map[string]int) (map[uuid.UUID][]rightsCollection, error) {
+	out := map[uuid.UUID][]rightsCollection{}
+	if s.Pool == nil {
+		return out, nil
+	}
+	rows, err := s.Pool.Query(ctx, `
+SELECT c.id, c.parent_id, c.slug, c.name, c.status = 'archived', c.inherit_members
+FROM spaces c JOIN spaces p ON p.id = c.parent_id AND p.type = 'team'
+WHERE c.type = 'collection'
+  AND (NOT c.inherit_members OR EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = c.id))
+ORDER BY c.slug`)
+	if err != nil {
+		return nil, err
+	}
+	type row struct {
+		id, parent uuid.UUID
+		col        rightsCollection
+	}
+	var list []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.id, &r.parent, &r.col.Slug, &r.col.Name, &r.col.Archived, &r.col.InheritMembers); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		list = append(list, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, r := range list {
+		ms, err := s.Spaces.Members(ctx, r.id)
+		if err != nil {
+			return nil, err
+		}
+		r.col.Holders = make([]rightsHolder, 0, len(ms))
+		for _, m := range ms {
+			h := rightsHolder{Type: m.PrincipalType, Name: m.Name, Role: m.Role.String(), Former: m.Former}
+			if m.PrincipalType == spaces.PrincipalGroup {
+				h.Members = groupSize[m.Name]
+			}
+			r.col.Holders = append(r.col.Holders, h)
+		}
+		sort.SliceStable(r.col.Holders, func(i, j int) bool { return roleRank(r.col.Holders[i].Role) > roleRank(r.col.Holders[j].Role) })
+		out[r.parent] = append(out[r.parent], r.col)
+	}
+	return out, nil
+}
+
+// hasActiveAdmin says whether one of the holders is an admin who is not locked.
+func hasActiveAdmin(hs []rightsHolder) bool {
+	for _, h := range hs {
+		if h.Role == authz.Admin.String() && !h.Former {
+			return true
+		}
+	}
+	return false
+}
 
 // spaceLinkRow is the place of a team space in the hierarchy.
 type spaceLinkRow struct {
