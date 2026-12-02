@@ -233,7 +233,7 @@ code{font-family:var(--f-mono); font-size:11.5px; background:var(--surface-2); b
 /*DATA-START*/
 // Highest migration version this page describes. tools/docs/check-data-model.mjs compares it,
 // and the tables, columns, types, foreign keys and indexes below, with the migrations.
-const SCHEMA_VERSION = 23;
+const SCHEMA_VERSION = 24;
 
 const AREAS = [
   {id:"users", name:"Users & groups", h:214},
@@ -738,7 +738,7 @@ const TABLES = [
   "Written once when the collection is created and once with every schema change, and never changed. The current version is also in <code>collections</code>.",
   "Undoing a migration reads the previous version from here and publishes it again as a new version, so the version numbers only grow."]},
 
-{name:"collection_objects", area:"collections", mig:[23],
+{name:"collection_objects", area:"collections", mig:[23,24],
  purpose:"The records of a collection: data always matches the current schema, extra keeps what did not fit, key and match serve the key and the duplicate hints, revision counts the changes.",
  code:["internal/collections/write.go","internal/collections/query.go","internal/collections/imports.go","internal/collections/migrate.go","internal/quota/quota.go"],
  cols:[
@@ -760,11 +760,15 @@ const TABLES = [
       {n:"collection_objects_updated", m:"btree", d:"(collection_id, updated_at DESC)", mig:23},
       {n:"collection_objects_match", m:"btree", d:"(collection_id, match) WHERE match IS NOT NULL", partial:1, mig:23},
       {n:"collection_objects_data", m:"GIN", d:"(data jsonb_path_ops)", mig:23}],
+ trg:[{n:"collection_objects_count_insert", w:"AFTER INSERT, for each statement", f:"collection_objects_count_changes()", d:"adds a row of differences to <code>collection_count_changes</code> for the new records (migration 24)."},
+      {n:"collection_objects_count_update", w:"AFTER UPDATE, for each statement", f:"collection_objects_count_changes()", d:"the same for the records whose <code>data</code> or <code>extra</code> changed; an update that changes no value records nothing (migration 24)."},
+      {n:"collection_objects_count_delete", w:"AFTER DELETE, for each statement", f:"collection_objects_count_changes()", d:"the same for the deleted records; nothing when the collection itself is being deleted (migration 24)."}],
  notes:[
   "<code>data</code> holds the values as a JSON object, one key per field, and always matches the current schema: queries and aggregates work on it. <code>extra</code> keeps what did not fit (an unknown column of an import, a value that could not be converted), each with the original value and the reason. Nothing is converted silently; a value moves from <code>extra</code> to <code>data</code> as soon as it fits.",
   "<code>key</code> is the normalized value of the key fields; the partial unique index keeps it unique per collection inside the transaction. NULL when the collection has no key. <code>match</code> is the normalized value of the compare fields, used to point out likely duplicates in a collection without a key; NULL without compare fields or when one of them has no value.",
   "<code>revision</code> starts at 1 and grows with every change. A change or delete by ID names the revision it read, so a record that changed in the meantime is refused (optimistic locking).",
-  "The records are not part of the search index; only the description document of the collection is. The quota counts the records of all collections below a space and the size of their <code>data</code> and <code>extra</code> (<code>quota.CollectionUsage</code>)."]},
+  "The records are not part of the search index; only the description document of the collection is.",
+  "<code>eq</code>, <code>in</code> and <code>contains</code> on a list field are compiled to containment (<code>data @&gt; ...</code>) and use <code>collection_objects_data</code>; other comparisons, sorting and aggregates read the matching records of the collection. Counts never read the records: the triggers keep them in <code>collection_counts</code> (migration 24)."]},
 
 {name:"collection_backups", area:"collections", mig:[23],
  purpose:"The state of the records before the last schema change that touched them, so that this migration can be undone; purged after collections.undo_days.",
@@ -824,6 +828,36 @@ const TABLES = [
   "<code>line</code> numbers the data rows of an import from 1, across all parts (empty rows are skipped), so that the check can name a refused row. <code>cells</code> are the raw values in the order of <code>collection_imports.header</code>, not yet converted.",
   "Written with <code>COPY</code> and read in batches at the check and the commit. Committing, cancelling or the expiry of the import deletes its rows (CASCADE)."]},
 
+{name:"collection_counts", area:"collections", mig:[24],
+ purpose:"The counts of a collection, kept by triggers: records, records with something in extra, their size, and per name how many records have it in data and in extra. Limits, describe_collection, list_collections and the missing values of a query read them instead of the records.",
+ code:["internal/collections/counts.go","internal/quota/quota.go","internal/db/migrations/00024_collection_counts.sql"],
+ cols:[
+  {n:"collection_id", t:"uuid", nn:1, pk:1, fk:{t:"collections", c:"space_id", del:"CASCADE"}},
+  {n:"objects", t:"bigint", nn:1, d:"0"},
+  {n:"with_extra", t:"bigint", nn:1, d:"0"},
+  {n:"bytes", t:"bigint", nn:1, d:"0"},
+  {n:"fields", t:"jsonb", nn:1, d:"'{}'", chk:"jsonb_typeof(fields) = 'object'"}],
+ pk:"PRIMARY KEY (collection_id)",
+ idx:[{impl:1, d:"PRIMARY KEY (collection_id)"}],
+ notes:[
+  "The counts of a collection are its row here <b>plus</b> its rows in <code>collection_count_changes</code>; read together in one statement they are exact in every transaction.",
+  "<code>bytes</code> is the size of <code>data</code> and <code>extra</code> as JSON text, the measure of the size limit of a record; the limit <code>object_bytes</code> of <code>quotas</code> is checked against it. <code>fields</code> maps every name found in <code>data</code> or <code>extra</code> to <code>[records with it in data, records with it in extra]</code>; a query reports <code>objects</code> minus the first as missing and the second as parked.",
+  "A row is created with the collection. A write folds the differences of its collection in here just before it commits, but only when no other write holds this row (<code>FOR UPDATE SKIP LOCKED</code>), so writes never wait for each other because of the counts. Migration 24 computed the rows of the collections that existed."]},
+
+{name:"collection_count_changes", area:"collections", mig:[24],
+ purpose:"Differences to the counts of a collection that are not yet folded into collection_counts: one row per statement that added, changed or deleted records.",
+ code:["internal/collections/counts.go","internal/db/migrations/00024_collection_counts.sql"],
+ cols:[
+  {n:"collection_id", t:"uuid", nn:1, fk:{t:"collections", c:"space_id", del:"CASCADE"}},
+  {n:"objects", t:"bigint", nn:1},
+  {n:"with_extra", t:"bigint", nn:1},
+  {n:"bytes", t:"bigint", nn:1},
+  {n:"fields", t:"jsonb", nn:1, chk:"jsonb_typeof(fields) = 'object'"}],
+ idx:[{n:"collection_count_changes_collection", m:"btree", d:"(collection_id)", mig:24}],
+ notes:[
+  "Written only by the triggers on <code>collection_objects</code>, so every path that changes records is counted: writes, imports, schema changes, the undo. Rows of a statement that changed no value are not written.",
+  "Only inserted, never updated, so parallel writes to one collection do not lock each other here. The next write that gets the row in <code>collection_counts</code> deletes the rows and adds them up there; usually none are left after a write."]},
+
 {name:"quotas", area:"quotas", mig:[10,23],
  purpose:"Limits the instance admin sets at runtime for entries, skills and collections: for all personal spaces, all team spaces, one user or one team space.",
  code:["internal/quota/quota.go","internal/mcp/tools_admin.go","internal/collections/store.go"],
@@ -846,7 +880,7 @@ const TABLES = [
   "Each field is resolved on its own: <code>user</code> → <code>personal_default</code> → config.yaml for a personal space, <code>space</code> → <code>team_default</code> → config.yaml for a team space. NULL inherits, 0 means unlimited.",
   "<code>scope_id</code> is the zero UUID for the two defaults, otherwise the ID of the user or space; it has no foreign key because it points to a different table depending on <code>scope</code>.",
   "Maintained with <code>admin_quotas</code>; a row without any value left is removed. Migration 10 carried the old values over from <code>users.quota_documents</code> and <code>users.quota_bytes</code>.",
-  "Migration 23: <code>collections</code>, <code>objects</code> and <code>object_bytes</code> limit the collections of a space: how many there are, how many records they hold and how large these are (<code>data</code> and <code>extra</code>). They count all collections below a space together and are resolved like the other fields; the config.yaml values are <code>personal_max_collections</code>, <code>personal_max_objects</code>, <code>personal_max_bytes</code>, <code>team_max_collections</code>, <code>team_max_objects</code> and <code>team_max_bytes</code> in the section <code>collections</code>."]},
+  "Migration 23: <code>collections</code>, <code>objects</code> and <code>object_bytes</code> limit the collections of a space: how many there are, how many records they hold and how large these are (<code>data</code> and <code>extra</code> as JSON text, read from <code>collection_counts</code> since migration 24). They count all collections below a space together and are resolved like the other fields; the config.yaml values are <code>personal_max_collections</code>, <code>personal_max_objects</code>, <code>personal_max_bytes</code>, <code>team_max_collections</code>, <code>team_max_objects</code> and <code>team_max_bytes</code> in the section <code>collections</code>."]},
 
 {name:"notification_events", area:"notify", mig:[19],
  purpose:"What happened and may have to be told: one row per event, written in the transaction of the change, routed once and then kept for the retention period.",
@@ -951,13 +985,14 @@ const TABLES = [
 const FUNCS = [
   {n:"remove_principal_memberships()", mig:"1", d:"trigger function of <code>users_remove_memberships</code> and <code>groups_remove_memberships</code>: deletes the memberships of a deleted user or group in <code>space_members</code>."},
   {n:"skill_versions_frozen()", mig:"7, replaced in 8", d:"freezes skill versions once they leave draft and decides which status changes are allowed."},
-  {n:"skill_resources_frozen()", mig:"7", d:"prevents changes to the files of a version that is no longer a draft."}
+  {n:"skill_resources_frozen()", mig:"7", d:"prevents changes to the files of a version that is no longer a draft."},
+  {n:"collection_objects_count_changes()", mig:"24", d:"trigger function of <code>collection_objects_count_insert</code>, <code>_update</code> and <code>_delete</code>: sums the records a statement added, changed or deleted per collection (records, with extra, bytes, names in data and extra) and writes one row to <code>collection_count_changes</code>."}
 ];
 
 const LAYOUT = [
   [{a:"oauth", sub:[["oauth_tokens","oauth_clients","oauth_codes","oauth_login_states"],["oauth_consents","oauth_consent_requests"]]}, {a:"meta", sub:[["meta"]]}],
   [{a:"allowlist", sub:[["login_allowlist"]]}, {a:"users", sub:[["users","group_members","groups"],["service_tokens"]]}, {a:"quotas", sub:[["quotas"]]}],
-  [{a:"spaces", sub:[["spaces","space_members"]]}, {a:"audit", sub:[["audit_log"]]}, {a:"jobs", sub:[["jobs"]]}, {a:"collections", sub:[["collection_objects","collection_backups","collection_schemas"],["collections","collection_imports","collection_import_rows"]]}],
+  [{a:"spaces", sub:[["spaces","space_members"]]}, {a:"audit", sub:[["audit_log"]]}, {a:"jobs", sub:[["jobs"]]}, {a:"collections", sub:[["collection_objects","collection_backups","collection_schemas"],["collections","collection_imports","collection_import_rows"],["collection_counts","collection_count_changes"]]}],
   [{a:"knowledge", sub:[["documents"],["document_versions","chunks"]]}, {a:"skills", sub:[["skills","skill_resources"],["skill_versions"]]}, {a:"notify", sub:[["notification_events","notification_deliveries"],["notification_settings","notification_routes","notification_choices"]]}]
 ];
 /*DATA-END*/

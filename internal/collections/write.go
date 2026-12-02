@@ -225,6 +225,9 @@ func (w *writer) finish(ctx context.Context, action string, details map[string]a
 	if err := w.s.record(ctx, w.tx, w.a, w.c, action, details); err != nil {
 		return WriteResult{}, err
 	}
+	if err := foldCounts(ctx, w.tx, w.c.ID); err != nil {
+		return WriteResult{}, err
+	}
 	if err := w.tx.Commit(ctx); err != nil {
 		if isUnique(err) {
 			return WriteResult{}, errors.Join(ErrConflict, errors.New("another write added a record with the same key at the same time; nothing was saved, please try again"))
