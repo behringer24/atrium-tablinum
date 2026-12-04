@@ -32,6 +32,7 @@ Do not confuse the two admin roles. A **space admin** manages **one** space. An 
 | Delete entries for good (`delete_knowledge`) | yes | yes |
 | Create collections, change their settings and fields, undo a migration, archive and delete them (`manage_collection`) | yes | yes |
 | Mark a text field of a collection for IBANs | yes, once an instance admin switched IBAN fields on | yes, likewise |
+| Set and remove indexes on fields of a collection, to make slow queries fast (`manage_collection` with `index`) | yes, within the limits of the instance | yes |
 | Delete skills (`delete_skill`) | no | yes |
 | Publish skills of risk class C | no | yes |
 | Create a space, change its name, description, approval requirement or default role | no | yes (`admin_create_space`, `admin_update_space`) |
@@ -142,7 +143,7 @@ A collection belongs to exactly one space and takes its rights from there:
 |---|---|---|---|---|
 | Find the collection, see its fields, query and aggregate its records | yes | yes | yes | yes |
 | Add, change and delete records, import | no | yes¹ | yes¹ | yes |
-| Create a collection, change its settings and fields, undo a migration, archive, delete | no | no | no | yes |
+| Create a collection, change its settings and fields, undo a migration, set indexes, archive, delete | no | no | no | yes |
 
 ¹ Not in a collection that only admins write (see [Who writes](#who-writes-authors-or-admins-only)).
 
@@ -244,6 +245,22 @@ A value that cannot be converted goes to extra with the reason, and a removed fi
 
 *"Undo the last schema change of partners."* (`manage_collection` with `undo`) The last migration can be undone for 14 days, as long as no record was added, changed or deleted since and no other schema change followed. `describe_collection` tells you whether it is still possible (`undo_available`). A widening change touched no record and has nothing to undo; change the schema again instead.
 
+### Making queries fast: indexes
+
+**What an index is.** Think of the index at the back of a book. To find every page about a topic, you can leaf through the whole book, or look the topic up in the index and go straight to the right pages. A collection is the same. Without an index, a question like *"all partners with more than 100,000 EUR revenue"* or *"the 20 contracts that end first"* makes the database read every record, because it has to compare or sort a field (here: the revenue, the end date). With a few thousand records nobody notices. With tens of thousands or more, such a question takes seconds, and it gets slower as the collection grows. An **index on the field** keeps its values sorted, so these questions read only the records they need.
+
+**What it changes, and what not.** An index changes no record and no answer, only the speed. It costs a little: some disk space and a little time on every write, because the index is kept up to date. So set one where it helps, not on every field. Questions for exact values (*"partners in France"*, *"status active"*) are fast without one.
+
+**When it pays off: Atrium tells you.** You do not have to guess. Atrium counts the questions that took longer than a second because a field had no index. Once a collection holds at least 10,000 records and the same field was slow at least five times in two weeks, your assistant tells you, in plain words: after such a slow question (*"This took 3 seconds because ..."*), when you look at the collection (*"Describe the collection partners."*), and in the list of your collections. People who do not manage the collection are told that an admin could make it faster. The numbers are set by your instance admin.
+
+**Setting one.** *"Set an index on annual_revenue in partners."* (`manage_collection` with `index` and `field`) Your assistant explains first what it does and asks you. Atrium builds the index in the background, from seconds to a few minutes; everything keeps working meanwhile. *"Describe the collection partners."* shows its state (`building`, then `ready`), how often it was used and how big it is.
+
+**Which fields can have one.** Numbers (`integer`, `number`), dates and choices. A text field only if its values are limited to 500 characters (`max_length`): longer texts do not fit into an index. Yes/no fields and lists cannot have one, and do not need it.
+
+**Removing one.** *"Remove the index on annual_revenue in partners."* (`remove=true`) Answers stay the same; questions on that field get slower again. Atrium suggests removing an index that nobody has used for 30 days.
+
+**Limits.** By default a collection can have up to 5 indexes, and the instance up to 100 together; your instance admin sets these numbers and can switch indexes off. An index follows its field through schema changes: a renamed field takes it along, a removed field loses it. While a text field has an index, its `max_length` cannot be raised above 500; remove the index first.
+
 ### Archiving and deleting a collection
 
 - **Archive** (`archive`, *"Archive the collection laptops-2025."*): the collection disappears for everybody except those who manage it, and nobody queries or writes it any more. Its records stay, and `unarchive` brings it back. Archived collections are listed with *"Show the archived collections of Sales."*
@@ -311,6 +328,12 @@ Ask an instance admin when you need to:
 4. Have the first data imported leniently, look at what went to extra, and add the fields it needs with `from_extra`.
 5. Tell the team that it exists and what it answers; the description makes it findable.
 
+**Acting on an index hint.**
+1. Your assistant says that questions on a field of a collection are often slow, or *"Describe the collection partners."* shows a suggestion.
+2. Ask whether the field is one people really filter by range or sort by (prices, dates, amounts usually are).
+3. If so, set the index and check a few minutes later that it is `ready`. The next questions on that field are fast.
+4. Now and then look at the indexes of large collections: one that is never used can go.
+
 **Deleting data on request (data protection).** If someone asks for personal data to be removed from the space, find the entry, check it, and delete it for good (`delete_knowledge`). For a record in a collection, delete the record or empty the field (`write_objects`). Record the request in your own process; the audit log keeps the action and the title of the entry, not its content, so keep personal data out of titles.
 
 ## Troubleshooting
@@ -329,6 +352,11 @@ Ask an instance admin when you need to:
 | A schema change says that records would not fit | Nothing changed. Give `defaults` or `value_maps`, keep the field optional, or correct those records first |
 | "IBAN fields are switched off on this instance" | Ask an instance admin to switch `collections.allow_iban_fields` on, or keep bank details out of the collection |
 | "There is no migration to undo" or "records were added, changed or deleted since" | Undo works only for the last migration, within 14 days, while no record changed. Change the schema again instead |
+| Questions on a large collection take seconds | Ask *"Describe the collection ..."*: if it suggests an index, set it. Without a suggestion the slow questions were few or the collection is small; an index would not help much |
+| "this collection has 5 indexes, the most it may have" | Remove an index that is used little (`describe_collection` shows `uses`), or ask an instance admin to raise `collections.max_field_indexes` |
+| "indexes on fields are switched off on this instance" | An instance admin decides; `collections.max_field_indexes` is 0 |
+| An index has the state `failed` | The reason is next to it. Ask again to try again; if it fails again, tell an instance admin |
+| A schema change says the field has an index | Keep `max_length` at 500 or less, or remove the index first and change the schema once it is gone |
 | "Too many collections" or "too many records" | The limit of the space is reached. Delete or archive what is no longer needed (archived collections still count), or ask an instance admin to raise it |
 
 ## FAQ
@@ -370,5 +398,13 @@ Ask an instance admin when you need to:
 **Can a schema change lose data?** No. Values that cannot be converted and removed fields go to extra with the reason, a migration needs your confirmation after a dry run, and the last one can be undone for 14 days while no record changed.
 
 **Can I export a collection or keep it in sync with our CRM?** Not yet. There is no export of collections, and no synchronisation with a CRM or ERP: data comes in by hand, through the chat or from a file.
+
+**What is an index, in one sentence?** A sorted list of one field's values, like the index of a book, so that questions that compare or sort that field do not have to read every record.
+
+**Should I put an index on every field?** No. Each one costs disk space and slows writing a little. Set one where Atrium suggests it, or where you know people often ask for ranges or the top or bottom of a list.
+
+**Can an index break something or change answers?** No. It changes only the speed. Building and removing it happen in the background while everything keeps working.
+
+**Why did I not get a hint for my small collection?** Below 10,000 records (the default) a query is fast enough without an index, so Atrium does not suggest one. You can still set one.
 
 **Why can authors not write in my new collection?** In a space where approval is mandatory, a new collection is written by admins only. Open it to authors with `admins_only=false` if that is what you want.

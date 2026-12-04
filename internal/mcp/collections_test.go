@@ -8,11 +8,14 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/behringer24/atrium-tablinum/internal/authz"
+	"github.com/behringer24/atrium-tablinum/internal/collections"
+	"github.com/behringer24/atrium-tablinum/internal/dbtest"
 )
 
 var partnerFields = []any{
@@ -337,5 +340,86 @@ func TestServiceAccountAndCollections(t *testing.T) {
 	}
 	if _, msg := e.call(t, svc, "query_objects", map[string]any{"collection": "elsewhere"}); msg != "not found" {
 		t.Fatalf("a service account read a collection of a space it has no role in: %q", msg)
+	}
+}
+
+// An admin learns where an index pays off, in plain words, and sets one; others are told an admin can.
+func TestCollectionIndexesThroughTools(t *testing.T) {
+	e := setup(t, 0)
+	e.srv.Collections = collections.New(e.srv.Pool, e.spaces, e.srv.Docs, e.quota, collections.Options{UndoDays: 14,
+		MaxFieldIndexes: 2, OwnerURL: dbtest.OwnerURL(e.srv.Pool), SlowQuery: time.Nanosecond, HintRecords: 3, HintQueries: 2})
+	e.team(t, "sales", "Sales", false, map[string]authz.Role{"lead@x.de": authz.Admin, "viewer@x.de": authz.Reader})
+	lead, viewer := e.session(t, "lead@x.de"), e.session(t, "viewer@x.de")
+	e.mustCall(t, lead, "manage_collection", map[string]any{"action": "create", "space": "sales", "name": "Partners", "fields": partnerFields, "key": []any{"partner_id"}})
+	var records []any
+	for i := range 4 {
+		records = append(records, map[string]any{"data": map[string]any{"partner_id": fmt.Sprintf("P-%d", i), "company_name": "x", "annual_revenue": i * 1000}})
+	}
+	e.mustCall(t, lead, "write_objects", map[string]any{"collection": "partners", "records": records})
+
+	// The first slow query counts; from the second on the hint comes, worded for the caller.
+	big := map[string]any{"collection": "partners", "filter": map[string]any{"annual_revenue": map[string]any{"gte": 1500}}}
+	if q := e.mustCall(t, viewer, "query_objects", big); q["index_hint"] != nil {
+		t.Fatalf("a hint after one slow query: %v", q)
+	}
+	q := e.mustCall(t, viewer, "query_objects", big)
+	hint, _ := q["index_hint"].(map[string]any)
+	if hint == nil || hint["field"] != "annual_revenue" || !strings.Contains(hint["reason"].(string), "An admin of the collection") || q["index_help"] != nil {
+		t.Fatalf("hint for a reader: %v", q)
+	}
+	q = e.mustCall(t, lead, "query_objects", big)
+	hint, _ = q["index_hint"].(map[string]any)
+	if hint == nil || !strings.Contains(hint["reason"].(string), "action=index field=annual_revenue") || !strings.Contains(q["index_help"].(string), "index at the back of a book") {
+		t.Fatalf("hint for an admin: %v", q)
+	}
+
+	// The admin sees the suggestion in the list and the description; the reader does not.
+	list := e.mustCall(t, lead, "list_collections", map[string]any{})
+	if item := list["collections"].([]any)[0].(map[string]any); fmt.Sprint(item["index_suggested"]) != "[annual_revenue]" || list["message"] == nil {
+		t.Fatalf("list for the admin: %v", list)
+	}
+	if item := e.mustCall(t, viewer, "list_collections", map[string]any{})["collections"].([]any)[0].(map[string]any); item["index_suggested"] != nil {
+		t.Fatalf("list for a reader: %v", item)
+	}
+	d := e.mustCall(t, lead, "describe_collection", map[string]any{"collection": "partners"})
+	if sg, _ := d["index_suggestions"].([]any); len(sg) != 1 || d["index_help"] == nil {
+		t.Fatalf("describe for the admin: %v", d)
+	}
+	if d := e.mustCall(t, viewer, "describe_collection", map[string]any{"collection": "partners"}); d["index_suggestions"] != nil || d["index_help"] != nil {
+		t.Fatalf("describe for a reader: %v", d)
+	}
+
+	// Only admins set an index, on a field that can have one.
+	set := map[string]any{"action": "index", "collection": "partners", "field": "annual_revenue"}
+	if _, msg := e.call(t, viewer, "manage_collection", set); !strings.Contains(msg, "permission") {
+		t.Fatalf("a reader set an index: %q", msg)
+	}
+	if _, msg := e.call(t, lead, "manage_collection", map[string]any{"action": "index", "collection": "partners", "field": "company_name"}); !strings.Contains(msg, "max_length") {
+		t.Fatalf("index on a long text: %q", msg)
+	}
+	if _, msg := e.call(t, lead, "manage_collection", map[string]any{"action": "index", "collection": "partners"}); !strings.Contains(msg, "Name the field") {
+		t.Fatalf("index without a field: %q", msg)
+	}
+	res := e.mustCall(t, lead, "manage_collection", set)
+	idx := res["collection"].(map[string]any)["indexes"].([]any)[0].(map[string]any)
+	if !strings.Contains(res["message"].(string), "being built in the background") || idx["state"] != "pending" {
+		t.Fatalf("set: %v", res)
+	}
+	if err := e.srv.Collections.MaintainIndexes(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	d = e.mustCall(t, lead, "describe_collection", map[string]any{"collection": "partners"})
+	if idx := d["indexes"].([]any)[0].(map[string]any); idx["state"] != "ready" || idx["size"] == nil || d["index_suggestions"] != nil {
+		t.Fatalf("after the build: %v", d)
+	}
+	if q := e.mustCall(t, lead, "query_objects", big); q["index_hint"] != nil {
+		t.Fatalf("a hint with the index in place: %v", q)
+	}
+	if res := e.mustCall(t, lead, "manage_collection", set); !strings.Contains(res["message"].(string), "has an index already") {
+		t.Fatalf("asking twice: %v", res)
+	}
+	set["remove"] = true
+	if res := e.mustCall(t, lead, "manage_collection", set); !strings.Contains(res["message"].(string), "removed in the background") {
+		t.Fatalf("remove: %v", res)
 	}
 }

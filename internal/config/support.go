@@ -76,6 +76,9 @@ func (c Config) SupportSummary() map[string]any {
 			"upload_link_ttl": c.Collections.UploadLinkTTL.String(), "import_ttl": c.Collections.ImportTTL.String(),
 			"max_page_size": c.Collections.MaxPageSize, "max_groups": c.Collections.MaxGroups,
 			"query_timeout": c.Collections.QueryTimeout.String(), "undo_days": c.Collections.UndoDays,
+			"max_field_indexes": c.Collections.MaxFieldIndexes, "max_field_indexes_total": c.Collections.MaxFieldIndexesTotal,
+			"slow_query": c.Collections.SlowQuery.String(), "index_hint_min_records": c.Collections.IndexHintMinRecords,
+			"index_hint_min_queries": c.Collections.IndexHintMinQueries,
 		},
 		// Names and types only: an address or a secret never goes into a support bundle.
 		"notifications": map[string]any{"enabled": c.Notifications.Enabled, "connections": notificationNames(c.Notifications)},

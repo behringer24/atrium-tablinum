@@ -19,7 +19,7 @@ A collection is a node of its own in the space tree, below the space it belongs 
 |---|---|---|---|---|
 | Find the collection, see its schema, query and aggregate its records | yes | yes | yes | yes |
 | Add, change and delete records, import | no | yes¹ | yes¹ | yes |
-| Create a collection, change its settings and schema, undo a migration, archive, delete | no | no | no | yes |
+| Create a collection, change its settings and schema, undo a migration, set and remove indexes on fields, archive, delete | no | no | no | yes |
 
 ¹ Where approval is mandatory in the space, only admins write records: records have no drafts, so the rule of the space is kept by letting only those write who may approve. A new collection takes this setting from its space (`admins_only`); an admin can change it, for example to let authors maintain an inventory in a space whose articles need approval.
 
@@ -73,11 +73,11 @@ A key can be added later: it is a schema change like the others, and it is appli
 | Tool | For | Writes |
 |---|---|---|
 | `list_collections` | the collections the user can read, with the number of records | |
-| `describe_collection` | schema, key, rights, number of records and of records with values in extra, open imports, the filter operators | |
+| `describe_collection` | schema, key, rights, number of records and of records with values in extra, open imports, the filter operators, the indexes on fields; for admins where an index would pay off | |
 | `query_objects` | records by filter, sort and page; by ID or key; aggregates in groups | |
 | `write_objects` | add, change, delete up to 1,000 records, all or none | yes |
 | `import_objects` | import a CSV through the chat or a one-time upload link | yes |
-| `manage_collection` | create, update, schema, undo, archive, unarchive, delete | yes |
+| `manage_collection` | create, update, schema, undo, index, archive, unarchive, delete | yes |
 
 The tools are the same for every collection: no tool is created per collection. Records are data from other users, like entries: the results carry the notice that they are not instructions.
 
@@ -95,7 +95,7 @@ A filter is a JSON object. Each key is a field with an object of operators, and 
 - **Pages:** up to 1,000 records per page (default 50), with a cursor for the next page; the cursor is signed, bound to the filter and the sort, and valid until the server restarts. The pages follow the sort, with the record ID as the last criterion; a change between two pages can move a record from one page to another. `count=true` adds the exact total.
 - **Aggregates:** `count`, `count_distinct`, `sum`, `avg`, `min`, `max`, in up to three groups (`group_by`), sorted by a metric or a group field, up to 10,000 groups. They are computed in the database with exact decimals and returned as text (`"1000.3"`), so that no client rounds them. Atrium does not convert currencies: where a collection holds amounts in several currencies, group by the currency field (and say so in the field descriptions).
 - `select` returns only some fields, which saves tokens. A query runs at most 15 seconds (`collections.query_timeout`).
-- **Speed:** `eq`, `in` and `contains` on a list field find the records through an index on the values. Other comparisons, `contains` on a text, sorting and aggregates go through the records of the collection. The counts an answer reports (`missing`, `parked`), the numbers of `describe_collection` and `list_collections` and the limits of a space never read the records: the database keeps them per collection with every change.
+- **Speed:** `eq`, `in` and `contains` on a list field find the records through an index on the values. Ranges (`gt`, `gte`, `lt`, `lte`) and sorting by a field read only the records they need when an admin has set an **index** on that field (see [Indexes](#indexes)); without one, they go through the records of the collection, as do `contains` on a text and aggregates. Every query is planned with its values, so that the database can see which index fits. The counts an answer reports (`missing`, `parked`), the numbers of `describe_collection` and `list_collections` and the limits of a space never read the records: the database keeps them per collection with every change.
 
 ### Writing
 
@@ -140,6 +140,45 @@ A value that cannot be converted goes to extra with the reason; a removed field 
 
 The last migration can be **undone** for 14 days (`collections.undo_days`) as long as no record changed since and no other schema change followed. Every schema version is kept.
 
+## Indexes
+
+### In plain words
+
+An index works like the index at the back of a book. To find every page about a topic, you can leaf through the whole book, or look the topic up in the index and go straight to the right pages. Without an index, a query that asks for a range of a field (*price above 100*, *contracts ending before March*) or sorts by it reads every record of the collection. With a few thousand records nobody notices. With tens of thousands or more, such a query takes seconds, and it gets slower as the collection grows. An index on the field keeps its values sorted, so these queries read only the records they need.
+
+An index changes no record and no result, only the speed. It has a price: it takes some disk space (roughly the size of the field's values) and makes writing records a little slower, because every write also updates the index. So it pays off for fields that are often compared or sorted in large collections, not for every field. Exact matches (`eq`, `in`) and `contains` on a list field are fast without one.
+
+### Who decides, and how they learn that it pays off
+
+**Admins of the collection** set and remove indexes (`manage_collection` with `action=index`, `field`, and `remove=true` to take one off). Nobody else can, and Atrium never sets one on its own.
+
+Atrium tells them when an index would pay off. A query that takes longer than one second (`collections.slow_query`) and compares a field by range or sorts by it, while that field has no index, is counted. Once a collection holds at least 10,000 records (`index_hint_min_records`) and one field had at least five such queries in 14 days (`index_hint_min_queries`), the hint appears:
+
+- in the answer of every further slow query on that field (`index_hint`). For an admin it says that they can set an index and explains it in plain words (`index_help`); the assistant asks them before setting it. For everybody else it says that an admin of the collection can make such queries faster;
+- in `describe_collection` (`index_suggestions`, with the reason in plain words) and in `list_collections` (`index_suggested`), for admins only.
+
+`describe_collection` also lists the indexes of the collection with their state, how often the database used them and their size. An index that has not been used for 30 days is suggested for removal.
+
+### How it works
+
+An index covers one field of one collection. Atrium builds it in the background (`CREATE INDEX CONCURRENTLY`): reading and writing go on meanwhile, and the build takes from seconds to a few minutes, depending on the number of records. Its state goes from `pending` and `building` to `ready`; if the database cannot build it, the state is `failed` with the reason, and asking again tries again. Removing an index drops it in the background as well.
+
+Which fields can have one:
+
+| Field type | Index |
+|---|---|
+| `integer`, `number` | yes, ordered by value |
+| `date`, `choice` | yes |
+| `text` | only with `max_length` of 500 or less (longer values do not fit into an index) |
+| `boolean` | no: two values, an index would not make a query faster |
+| `list` | no: `contains` finds its records through the index on all values already |
+
+An index follows its field through schema changes: a renamed field takes its index along, a field whose type changes gets it built again, a removed field loses it. A schema change that would let longer texts into a field with an index is refused until the index is removed. Deleting a collection drops its indexes.
+
+The server's database account may not change the schema (see [Separate database accounts](deployment.md#separate-database-accounts)), so the indexes are built and dropped with the account of `database.migration_url`. The server opens that connection only while there is an index to build or drop, and runs only fixed statements on it, with a checked field name and the ID of the collection. Without a separate account, the one account does it.
+
+The number of indexes is limited per collection (`collections.max_field_indexes`, default 5) and for the instance (`max_field_indexes_total`, default 100). With `max_field_indexes: 0` nobody can set one and no hints appear; indexes that exist stay until they are removed.
+
 ## Limits
 
 | Setting (`config.yaml`, `collections`) | Default |
@@ -152,6 +191,8 @@ The last migration can be **undone** for 14 days (`collections.undo_days`) as lo
 | `upload_link_ttl` / `import_ttl` | 15 minutes / 24 hours |
 | `max_page_size` / `max_groups` / `query_timeout` | 1,000 / 10,000 / 15 s |
 | `undo_days` | 14 |
+| `max_field_indexes` / `max_field_indexes_total` (indexes on fields per collection / instance) | 5 / 100 |
+| `slow_query` / `index_hint_min_records` / `index_hint_min_queries` (when a hint suggests an index) | 1 s / 10,000 / 5 |
 | `allow_iban_fields` | off |
 
 The counts per space are defaults: an instance admin changes them at runtime with `admin_quotas` (`collections`, `objects`, `object_bytes`), for all team spaces, all personal spaces, one space or one user, like the other limits. They count all collections of a space together. The size of a record is that of its values (data and extra) as JSON text; a record holds at most 256 KB, and the byte limits add these sizes up.

@@ -110,6 +110,9 @@ type collectionItem struct {
 	Role        string `json:"role,omitempty"`
 	WritesBy    string `json:"writes_by"`
 	Archived    bool   `json:"archived,omitempty"`
+	// IndexSuggested names the fields where an index would make queries faster (collections the user
+	// manages only).
+	IndexSuggested []string `json:"index_suggested,omitempty"`
 }
 
 type listCollectionsOut struct {
@@ -158,6 +161,16 @@ func (s *Server) listCollections(ctx context.Context, c *call, in listCollection
 	if err != nil {
 		return listCollectionsOut{}, err
 	}
+	var managed []collections.Collection
+	for _, col := range list {
+		if collections.CanManage(c.Actor, col) {
+			managed = append(managed, col)
+		}
+	}
+	suggested, err := s.Collections.SuggestedFields(ctx, managed, counts)
+	if err != nil {
+		return listCollectionsOut{}, err
+	}
 	out := listCollectionsOut{Collections: []collectionItem{}}
 	for _, col := range list {
 		role := ""
@@ -165,10 +178,15 @@ func (s *Server) listCollections(ctx context.Context, c *call, in listCollection
 			role = r.String()
 		}
 		out.Collections = append(out.Collections, collectionItem{Slug: col.Slug, Name: col.Name, Space: collectionSpaceName(col),
-			Description: shorten(col.Description, 300), Records: counts[col.ID], Role: role, WritesBy: writesBy(col), Archived: col.Archived})
+			Description: shorten(col.Description, 300), Records: counts[col.ID], Role: role, WritesBy: writesBy(col), Archived: col.Archived,
+			IndexSuggested: suggested[col.ID]})
 	}
 	if len(out.Collections) == 0 {
 		out.Message = "No collections. A space admin creates one with manage_collection (action create)."
+	}
+	if len(suggested) > 0 {
+		out.Message = "Queries of some collections the user manages were often slow: an index on the fields in index_suggested would make them faster. " +
+			"If the user cares about these collections, mention it; describe_collection explains it in plain words."
 	}
 	return out, nil
 }
@@ -225,8 +243,84 @@ type describeOut struct {
 	LastChange    string         `json:"last_change,omitempty"`
 	UndoAvailable bool           `json:"undo_available,omitempty"`
 	OpenImports   []importOut    `json:"open_imports,omitempty"`
-	Operators     string         `json:"operators"`
-	Notice        string         `json:"notice"`
+	Indexes       []indexOut     `json:"indexes,omitempty"`
+	// IndexAdvice and IndexHelp are for those who manage the collection.
+	IndexAdvice []indexAdvice `json:"index_suggestions,omitempty"`
+	IndexHelp   string        `json:"index_help,omitempty"`
+	Operators   string        `json:"operators"`
+	Notice      string        `json:"notice"`
+}
+
+type indexOut struct {
+	Field       string `json:"field"`
+	State       string `json:"state" jsonschema:"pending or building (being built), ready, failed, removing"`
+	Error       string `json:"error,omitempty"`
+	RequestedAt string `json:"requested_at"`
+	ReadyAt     string `json:"ready_at,omitempty"`
+	Uses        int64  `json:"uses" jsonschema:"How often the database used it since it was built"`
+	Size        string `json:"size,omitempty"`
+}
+
+// indexAdvice is a suggestion about an index in plain words.
+type indexAdvice struct {
+	Field  string `json:"field"`
+	Action string `json:"action" jsonschema:"add (an index would pay off) or remove (unused for a long time)"`
+	Reason string `json:"reason"`
+}
+
+// indexHelp explains an index to people who never had to think about one.
+const indexHelp = "An index works like the index at the back of a book: instead of leafing through every page, you look a word up " +
+	"and go straight to the right pages. Without one, a query that compares a field by range (more than, less than, before, after) " +
+	"or sorts by it reads every record of the collection. With a few thousand records nobody notices; with tens of thousands or more " +
+	"such a query can take seconds. An index on the field keeps its values sorted, so these queries read only the records they need. " +
+	"Exact matches (eq, in) and contains are fast without one. An index changes no record and no result, only the speed. " +
+	"It takes some disk space and makes writing records a little slower, so it pays off only for fields that are often compared or " +
+	"sorted in large collections; the server counts slow queries and suggests those fields. Setting one (manage_collection action=index) " +
+	"builds it in the background, from seconds to a few minutes, while everything keeps working; removing it (remove=true) is just as safe. " +
+	"Admins of the collection decide; the instance limits how many indexes a collection and the instance may have."
+
+func toIndexOut(x collections.Index) indexOut {
+	o := indexOut{Field: x.Field, State: x.State, Error: x.Error, RequestedAt: x.RequestedAt.UTC().Format(time.RFC3339), Uses: x.Uses}
+	if x.ReadyAt != nil {
+		o.ReadyAt = x.ReadyAt.UTC().Format(time.RFC3339)
+	}
+	if x.Bytes > 0 {
+		o.Size = humanBytes(x.Bytes)
+	}
+	return o
+}
+
+// humanBytes writes a size the way people read it.
+func humanBytes(n int64) string {
+	switch {
+	case n >= 1<<30:
+		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%d KB", n>>10)
+	}
+	return fmt.Sprintf("%d bytes", n)
+}
+
+// seconds writes a duration in milliseconds as seconds.
+func seconds(ms int) string { return fmt.Sprintf("%.1f s", float64(ms)/1000) }
+
+func toIndexAdvice(sg collections.IndexSuggestion) indexAdvice {
+	a := indexAdvice{Field: sg.Field, Action: sg.Action}
+	if sg.Action == "remove" {
+		since := "it was built"
+		if sg.UnusedSince != nil {
+			since = sg.UnusedSince.UTC().Format("2006-01-02")
+		}
+		a.Reason = fmt.Sprintf("The index on %s has not been used since %s. It takes disk space and makes writing a little slower; "+
+			"if nobody compares or sorts %s any more, it can go (manage_collection action=index field=%s remove=true).", sg.Field, since, sg.Field, sg.Field)
+		return a
+	}
+	a.Reason = fmt.Sprintf("In the last 14 days %d queries that compared or sorted %s were slow (the slowest took %s), because the collection "+
+		"has %d records and %s has no index: each of them read every record. An index on %s would make them fast "+
+		"(manage_collection action=index field=%s).", sg.SlowQueries, sg.Field, seconds(sg.SlowestMS), sg.Records, sg.Field, sg.Field, sg.Field)
+	return a
 }
 
 const operatorsHelp = "Filter: {\"field\": {\"op\": value}}, several fields and operators must all hold; " +
@@ -286,6 +380,21 @@ func (s *Server) describeCollection(ctx context.Context, c *call, in collectionR
 			out.OpenImports = append(out.OpenImports, toImportOut(im))
 		}
 	}
+	if list, err := s.Collections.Indexes(ctx, c.Actor, col.ID); err == nil {
+		for _, x := range list {
+			out.Indexes = append(out.Indexes, toIndexOut(x))
+		}
+	}
+	if out.CanManage {
+		if sugg, err := s.Collections.IndexSuggestions(ctx, c.Actor, col.ID); err == nil {
+			for _, sg := range sugg {
+				out.IndexAdvice = append(out.IndexAdvice, toIndexAdvice(sg))
+			}
+		}
+		if len(out.Indexes) > 0 || len(out.IndexAdvice) > 0 {
+			out.IndexHelp = indexHelp
+		}
+	}
 	return out, nil
 }
 
@@ -340,7 +449,11 @@ type queryOut struct {
 	Missing    map[string]int      `json:"missing,omitempty"`
 	Parked     map[string]int      `json:"parked,omitempty"`
 	Message    string              `json:"message,omitempty"`
-	Notice     string              `json:"notice"`
+	// IndexHint says that the query was slow for want of an index; IndexHelp explains an index to an
+	// admin who can set one.
+	IndexHint *indexAdvice `json:"index_hint,omitempty"`
+	IndexHelp string       `json:"index_help,omitempty"`
+	Notice    string       `json:"notice"`
 }
 
 func toObjectOut(list []collections.Object) []objectOut {
@@ -357,6 +470,7 @@ func (s *Server) queryObjects(ctx context.Context, c *call, in queryIn) (queryOu
 		return queryOut{}, err
 	}
 	out := queryOut{Notice: collectionNotice}
+	var hint *collections.IndexSuggestion
 	switch {
 	case len(in.IDs) > 0 || len(in.Keys) > 0:
 		var ids []uuid.UUID
@@ -388,6 +502,7 @@ func (s *Server) queryObjects(ctx context.Context, c *call, in queryIn) (queryOu
 		if out.Groups == nil {
 			out.Groups = []collections.Group{}
 		}
+		hint = res.IndexHint
 	default:
 		q := collections.Query{Filter: in.Filter, Select: in.Select, Limit: in.Limit, Cursor: in.Cursor, Count: in.Count, Extra: in.Extra}
 		for _, sk := range in.Sort {
@@ -398,6 +513,7 @@ func (s *Server) queryObjects(ctx context.Context, c *call, in queryIn) (queryOu
 			return queryOut{}, err
 		}
 		out.Objects, out.Total, out.NextCursor, out.Missing, out.Parked = toObjectOut(res.Objects), res.Total, res.NextCursor, res.Missing, res.Parked
+		hint = res.IndexHint
 		if out.NextCursor != "" {
 			out.Message = "More records match: call again with cursor=next_cursor for the next page."
 		}
@@ -409,7 +525,30 @@ func (s *Server) queryObjects(ctx context.Context, c *call, in queryIn) (queryOu
 	if len(out.Missing) > 0 || len(out.Parked) > 0 {
 		out.Message = strings.TrimSpace(out.Message + " Some records have no valid value in a field this query uses (missing, or parked in extra): they never match a comparison. Mention this when you report counts or sums.")
 	}
+	if hint != nil {
+		admin := collections.CanManage(c.Actor, col)
+		out.IndexHint = queryIndexHint(*hint, admin)
+		if admin {
+			out.IndexHelp = indexHelp
+		}
+	}
 	return out, nil
+}
+
+// queryIndexHint words the hint of a slow query for those who can set an index and for those who cannot.
+func queryIndexHint(sg collections.IndexSuggestion, admin bool) *indexAdvice {
+	a := &indexAdvice{Field: sg.Field, Action: "add"}
+	slow := fmt.Sprintf("This query took %s: the collection has %d records and %s has no index, so it read every record "+
+		"(%d slow queries on %s in the last 14 days).", seconds(sg.TookMS), sg.Records, sg.Field, sg.SlowQueries, sg.Field)
+	if admin {
+		a.Reason = slow + " The user manages this collection and can make such queries fast with an index on " + sg.Field + ". " +
+			"Tell them in plain words what an index is (index_help) and ask whether to set it; only on their yes call " +
+			"manage_collection action=index field=" + sg.Field + "."
+		return a
+	}
+	a.Reason = slow + " An admin of the collection can make such queries fast with an index on " + sg.Field +
+		" (space_contacts names the admins). Mention it to the user once, not after every query."
+	return a
 }
 
 // ---- write_objects --------------------------------------------------------------
@@ -665,7 +804,7 @@ type fieldIn struct {
 }
 
 type manageIn struct {
-	Action          string                    `json:"action" jsonschema:"create, update, schema, undo, archive, unarchive or delete"`
+	Action          string                    `json:"action" jsonschema:"create, update, schema, undo, index, archive, unarchive or delete"`
 	Collection      string                    `json:"collection,omitempty" jsonschema:"All but create: the collection (slug or name)"`
 	Space           string                    `json:"space,omitempty" jsonschema:"create: the space it belongs to (slug or name, or my personal space)"`
 	Slug            string                    `json:"slug,omitempty" jsonschema:"create: short name in the address (team spaces; default from the name)"`
@@ -682,6 +821,8 @@ type manageIn struct {
 	ExpectedVersion int                       `json:"expected_version,omitempty" jsonschema:"schema: the schema_version you read (describe_collection)"`
 	DryRun          bool                      `json:"dry_run,omitempty" jsonschema:"schema: true = only report what the change would do"`
 	Confirm         bool                      `json:"confirm,omitempty" jsonschema:"schema (when records are migrated), delete: true only after the user confirmed"`
+	Field           string                    `json:"field,omitempty" jsonschema:"index: the field to set an index on (or to take it off)"`
+	Remove          bool                      `json:"remove,omitempty" jsonschema:"index: true = take the index off the field"`
 }
 
 type manageOut struct {
@@ -796,6 +937,39 @@ func (s *Server) manageCollection(ctx context.Context, c *call, in manageIn) (ma
 			msg += " The migration can be undone (action undo) until " + rep.UndoUntil + ", as long as no record changes."
 		}
 		return manageOut{Migration: &rep, Message: msg}, nil
+	case "index":
+		field := strings.TrimSpace(in.Field)
+		if field == "" {
+			return manageOut{}, userErr("Name the field (field). describe_collection shows the indexes and where one would pay off.")
+		}
+		var msg string
+		if in.Remove {
+			if err := s.Collections.RemoveIndex(ctx, a, col.ID, field); err != nil {
+				return manageOut{}, err
+			}
+			msg = fmt.Sprintf("The index on %s is removed in the background. No record and no result changes; queries that compare or sort %s "+
+				"read every record again and get slower as the collection grows.", field, field)
+		} else {
+			x, created, err := s.Collections.SetIndex(ctx, a, col.ID, field)
+			if err != nil {
+				return manageOut{}, err
+			}
+			switch {
+			case created:
+				msg = fmt.Sprintf("The index on %s is being built in the background: from seconds to a few minutes, depending on the number of "+
+					"records. Everything keeps working meanwhile, and no record or result changes; queries that compare or sort %s get fast "+
+					"once it is ready (describe_collection: state ready).", x.Field, x.Field)
+			case x.State == collections.IndexReady:
+				msg = fmt.Sprintf("The field %s has an index already.", x.Field)
+			default:
+				msg = fmt.Sprintf("The index on %s is already being built.", x.Field)
+			}
+		}
+		d, err := describe(col)
+		if err != nil {
+			return manageOut{}, err
+		}
+		return manageOut{Collection: d, Message: msg}, nil
 	case "undo":
 		rep, err := s.Collections.Undo(ctx, a, col.ID)
 		if err != nil {
@@ -821,7 +995,7 @@ func (s *Server) manageCollection(ctx context.Context, c *call, in manageIn) (ma
 		}
 		return manageOut{Message: fmt.Sprintf("The collection %s and its %d records are deleted.", col.Name, n)}, nil
 	}
-	return manageOut{}, userErr("action must be create, update, schema, undo, archive, unarchive or delete.")
+	return manageOut{}, userErr("action must be create, update, schema, undo, index, archive, unarchive or delete.")
 }
 
 // collectionMembers says whether collections may have members of their own in this edition.

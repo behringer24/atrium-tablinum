@@ -14,7 +14,7 @@ You do not operate Atrium through a screen of its own. You talk to your AI assis
 | [1. Everyday use](01-user.md) | Everybody who has an Atrium login | Connect an assistant, find knowledge, get exact lists, counts and sums from collections, use skills, work in your personal space, hand work over to another assistant, stay safe |
 | [2. Authors](02-author.md) | People who may write in team spaces | File and maintain knowledge, work with drafts and approval, write records and import CSV files into collections, write and propose skills |
 | [3. Curators](03-curator.md) | People who review and approve | Review knowledge and skills, judge risk, publish, block, keep a space and its collections tidy |
-| [4. Space admins](04-space-admin.md) | People who manage one space | Members, roles and groups, access reviews, unblocking, deleting, creating collections and changing their fields |
+| [4. Space admins](04-space-admin.md) | People who manage one space | Members, roles and groups, access reviews, unblocking, deleting, creating collections, changing their fields and making their queries fast with indexes |
 | [5. Instance admins](05-instance-admin.md) | The people who run the Atrium instance | Spaces, users, offboarding, login rules, context, quotas, collection settings, audit, health, security and operations |
 | [Atrium Pro](../pro/pro-edition.md) | Instance admins (and space admins) of an organisation with a Pro licence | Install and renew the licence, updates with a licence, the user limit, guided offboarding, separating content from operations |
 
