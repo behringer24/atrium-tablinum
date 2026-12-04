@@ -44,6 +44,10 @@ const (
 	unusedDays = 30
 	// keepSlowDays is how long the counts of slow queries are kept.
 	keepSlowDays = 30
+	// A slow query counts for a field it compares by range only when the comparison matches at most
+	// maxIndexShare of the records, judged from a sample of sampleSize records (selective).
+	maxIndexShare = 0.1
+	sampleSize    = 1000
 )
 
 // Index states.
@@ -76,8 +80,9 @@ type Index struct {
 type IndexSuggestion struct {
 	Field  string `json:"field"`
 	Action string `json:"action"`
-	// SlowQueries counts the queries of the last 14 days that compared or sorted the field, had no
-	// index for it and took longer than the threshold; SlowestMS is the slowest of them.
+	// SlowQueries counts the queries of the last 14 days that sorted by the field or picked out few
+	// records by it (selective), had no index for it and took longer than the threshold or hit the time
+	// limit; SlowestMS is the slowest of them.
 	SlowQueries int `json:"slow_queries,omitempty"`
 	SlowestMS   int `json:"slowest_ms,omitempty"`
 	// Records is the number of records of the collection.
@@ -613,22 +618,34 @@ func (s *Store) buildIndex(ctx context.Context, conn *pgx.Conn, j indexJob) erro
 }
 
 // slowQuery counts a query that took long for the fields an index could have served and that have
-// none, and returns the hint for one of them when it is due.
-func (s *Store) slowQuery(ctx context.Context, c Collection, fields []string, took time.Duration) *IndexSuggestion {
+// none, and returns the hint for one of them when it is due. cp is the compiled filter, sorted the
+// first sort field of a page of records. An index serves a sort by its field in any case; a range
+// comparison only when it picks out few records (selective): a query that has to read most records
+// anyway, such as a sum over all of them, stays as slow with an index and is not counted.
+func (s *Store) slowQuery(ctx context.Context, c Collection, cp *compiler, sorted string, took time.Duration) *IndexSuggestion {
+	fields := cp.candidates(sorted)
 	if len(fields) == 0 {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	list, err := loadIndexes(ctx, s.pool, c.ID, false, false)
 	if err != nil {
 		return nil
 	}
-	var without []string
+	var without, ranged []string
 	for _, f := range fields {
-		if !slices.ContainsFunc(list, func(x Index) bool { return x.Field == f && x.State != IndexFailed }) {
-			without = append(without, f)
+		if slices.ContainsFunc(list, func(x Index) bool { return x.Field == f && x.State != IndexFailed }) {
+			continue
 		}
+		if f == sorted {
+			without = append(without, f)
+		} else {
+			ranged = append(ranged, f)
+		}
+	}
+	if len(ranged) > 0 {
+		without = append(without, s.selective(ctx, c, cp.uses, ranged)...)
 	}
 	if len(without) == 0 {
 		return nil
@@ -650,6 +667,70 @@ ON CONFLICT (collection_id, field, day) DO UPDATE SET queries = collection_slow_
 		}
 	}
 	return nil
+}
+
+// selective returns the fields among fields that a range comparison of the query (uses) picks out
+// selectively: matching at most maxIndexShare of the collection's records, so that an index on the field
+// would spare the query most of its reading. Of several comparisons on one field the most selective
+// counts. The share is judged from a sample of sampleSize records: ids are random, so the records that
+// follow a random id in the order of ids are a random sample, read through the index on (collection_id,
+// id) without touching the others. Without a sample (an error, or no time left) no field is returned,
+// so that a query is never counted without evidence.
+func (s *Store) selective(ctx context.Context, c Collection, uses []rangeUse, fields []string) []string {
+	sc := &compiler{sc: c.Schema}
+	sc.arg(c.ID)
+	from := sc.arg(uuid.New())
+	var cols, owners []string
+	for _, u := range uses {
+		f, ok := c.Schema.Field(u.field)
+		if !ok || !slices.Contains(fields, u.field) {
+			continue
+		}
+		var preds []string
+		for _, op := range sortedKeys(u.ops) {
+			p, err := sc.condition(f, op, u.ops[op])
+			if err != nil {
+				return nil
+			}
+			preds = append(preds, p)
+		}
+		cols = append(cols, "count(*) FILTER (WHERE "+strings.Join(preds, " AND ")+")")
+		owners = append(owners, u.field)
+	}
+	if len(cols) == 0 {
+		return nil
+	}
+	sql := fmt.Sprintf(`SELECT count(*), %s FROM (
+  (SELECT o.data FROM collection_objects o WHERE o.collection_id = $1 AND o.id >= %[2]s ORDER BY o.id LIMIT %[3]d)
+  UNION ALL
+  (SELECT o.data FROM collection_objects o WHERE o.collection_id = $1 AND o.id < %[2]s ORDER BY o.id LIMIT %[3]d)
+  LIMIT %[3]d) o`, strings.Join(cols, ", "), from, sampleSize)
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil
+	}
+	defer tx.Rollback(ctx)
+	// Planned with its values like every query of a collection (readTx).
+	if _, err := tx.Exec(ctx, "SET LOCAL plan_cache_mode = force_custom_plan"); err != nil {
+		return nil
+	}
+	counts := make([]int, len(cols)+1)
+	dest := make([]any, len(counts))
+	for i := range counts {
+		dest[i] = &counts[i]
+	}
+	if err := tx.QueryRow(ctx, sql, sc.args...).Scan(dest...); err != nil || counts[0] == 0 {
+		return nil
+	}
+	var out []string
+	for i, field := range owners {
+		if float64(counts[i+1]) <= maxIndexShare*float64(counts[0]) && !slices.Contains(out, field) {
+			out = append(out, field)
+		}
+	}
+	return out
 }
 
 // IndexSuggestions lists the fields of a collection whose queries an index would make faster, and the

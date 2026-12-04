@@ -285,7 +285,7 @@ The section `collections` in `config.yaml` holds the limits and switches. A chan
 | `max_page_size` / `max_groups` / `query_timeout` | 1,000 / 10,000 / 15 s | records per page, groups of an aggregate, time limit of one query |
 | `undo_days` | 14 | days the state before the last migration of a collection is kept for an undo; `0` = no undo |
 | `max_field_indexes` / `max_field_indexes_total` | 5 / 100 | indexes on fields per collection and for the whole instance (see [Indexes on fields](#indexes-on-fields)); `max_field_indexes: 0` switches them off |
-| `slow_query` / `index_hint_min_records` / `index_hint_min_queries` | 1 s / 10,000 / 5 | when admins are told that an index would pay off: queries slower than `slow_query` on one field, at least `index_hint_min_queries` of them in 14 days, in a collection of at least `index_hint_min_records` records |
+| `slow_query` / `index_hint_min_records` / `index_hint_min_queries` | 1 s / 10,000 / 5 | when admins are told that an index would pay off: queries slower than `slow_query` (or stopped at `query_timeout`) that sort by one field or pick out at most one in ten records by it, at least `index_hint_min_queries` of them in 14 days, in a collection of at least `index_hint_min_records` records |
 
 For the counts, `0` means unlimited. A record holds at most 256 KB; that is not a setting.
 

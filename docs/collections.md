@@ -148,13 +148,15 @@ An index works like the index at the back of a book. To find every page about a 
 
 An index changes no record and no result, only the speed. It has a price: it takes some disk space (roughly the size of the field's values) and makes writing records a little slower, because every write also updates the index. So it pays off for fields that are often compared or sorted in large collections, not for every field. Exact matches (`eq`, `in`) and `contains` on a list field are fast without one.
 
+An index helps only a query that needs few of the records: one whose range picks out a small part of them (*contracts ending in the next 30 days*) or one that sorts by the field and shows a page of the result. A query that has to read most records anyway, such as the sum of all revenues or a range that almost every record falls into, stays as slow with an index.
+
 ### Who decides, and how they learn that it pays off
 
 **Admins of the collection** set and remove indexes (`manage_collection` with `action=index`, `field`, and `remove=true` to take one off). Nobody else can, and Atrium never sets one on its own.
 
-Atrium tells them when an index would pay off. A query that takes longer than one second (`collections.slow_query`) and compares a field by range or sorts by it, while that field has no index, is counted. Once a collection holds at least 10,000 records (`index_hint_min_records`) and one field had at least five such queries in 14 days (`index_hint_min_queries`), the hint appears:
+Atrium tells them when an index would pay off. A query that takes longer than one second (`collections.slow_query`), or that is stopped at the time limit (`query_timeout`), is counted for a field without an index when an index on it would have helped: when the query sorts by the field, or when its range on the field picks out at most one in ten records. Atrium judges that share from a random sample of 1,000 records of the collection, read only for a slow query; a query that reads most records anyway is not counted. Once a collection holds at least 10,000 records (`index_hint_min_records`) and one field had at least five such queries in 14 days (`index_hint_min_queries`), the hint appears:
 
-- in the answer of every further slow query on that field (`index_hint`). For an admin it says that they can set an index and explains it in plain words (`index_help`); the assistant asks them before setting it. For everybody else it says that an admin of the collection can make such queries faster;
+- in the answer of every further slow query on that field (`index_hint`), and in the error of a query stopped at the time limit. For an admin it says that they can set an index and explains it in plain words (`index_help`); the assistant asks them before setting it. For everybody else it says that an admin of the collection can make such queries faster;
 - in `describe_collection` (`index_suggestions`, with the reason in plain words) and in `list_collections` (`index_suggested`), for admins only.
 
 `describe_collection` also lists the indexes of the collection with their state, how often the database used them and their size. An index that has not been used for 30 days is suggested for removal.

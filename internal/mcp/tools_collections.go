@@ -273,6 +273,8 @@ const indexHelp = "An index works like the index at the back of a book: instead 
 	"and go straight to the right pages. Without one, a query that compares a field by range (more than, less than, before, after) " +
 	"or sorts by it reads every record of the collection. With a few thousand records nobody notices; with tens of thousands or more " +
 	"such a query can take seconds. An index on the field keeps its values sorted, so these queries read only the records they need. " +
+	"That helps when the comparison picks out a small part of the records (up to about one in ten) or when the query sorts by the field; " +
+	"a query that has to read most records anyway, such as a sum over all of them, stays as slow with an index, and the server suggests none for it. " +
 	"Exact matches (eq, in) and contains are fast without one. An index changes no record and no result, only the speed. " +
 	"It takes some disk space and makes writing records a little slower, so it pays off only for fields that are often compared or " +
 	"sorted in large collections; the server counts slow queries and suggests those fields. Setting one (manage_collection action=index) " +
@@ -317,8 +319,8 @@ func toIndexAdvice(sg collections.IndexSuggestion) indexAdvice {
 			"if nobody compares or sorts %s any more, it can go (manage_collection action=index field=%s remove=true).", sg.Field, since, sg.Field, sg.Field)
 		return a
 	}
-	a.Reason = fmt.Sprintf("In the last 14 days %d queries that compared or sorted %s were slow (the slowest took %s), because the collection "+
-		"has %d records and %s has no index: each of them read every record. An index on %s would make them fast "+
+	a.Reason = fmt.Sprintf("In the last 14 days %d queries that picked out few records by %s or sorted by it were slow (the slowest took %s), "+
+		"because the collection has %d records and %s has no index: each of them read every record. An index on %s would make them fast "+
 		"(manage_collection action=index field=%s).", sg.SlowQueries, sg.Field, seconds(sg.SlowestMS), sg.Records, sg.Field, sg.Field, sg.Field)
 	return a
 }
@@ -496,7 +498,7 @@ func (s *Server) queryObjects(ctx context.Context, c *call, in queryIn) (queryOu
 		}
 		res, err := s.Collections.Aggregate(ctx, c.Actor, col.ID, ag)
 		if err != nil {
-			return queryOut{}, err
+			return queryOut{}, timeoutErr(err, c.Actor, col)
 		}
 		out.Groups, out.Truncated, out.Missing, out.Parked = res.Groups, res.Truncated, res.Missing, res.Parked
 		if out.Groups == nil {
@@ -510,7 +512,7 @@ func (s *Server) queryObjects(ctx context.Context, c *call, in queryIn) (queryOu
 		}
 		res, err := s.Collections.Query(ctx, c.Actor, col.ID, q)
 		if err != nil {
-			return queryOut{}, err
+			return queryOut{}, timeoutErr(err, c.Actor, col)
 		}
 		out.Objects, out.Total, out.NextCursor, out.Missing, out.Parked = toObjectOut(res.Objects), res.Total, res.NextCursor, res.Missing, res.Parked
 		hint = res.IndexHint
@@ -527,7 +529,7 @@ func (s *Server) queryObjects(ctx context.Context, c *call, in queryIn) (queryOu
 	}
 	if hint != nil {
 		admin := collections.CanManage(c.Actor, col)
-		out.IndexHint = queryIndexHint(*hint, admin)
+		out.IndexHint = queryIndexHint(*hint, admin, "index_help")
 		if admin {
 			out.IndexHelp = indexHelp
 		}
@@ -535,14 +537,26 @@ func (s *Server) queryObjects(ctx context.Context, c *call, in queryIn) (queryOu
 	return out, nil
 }
 
-// queryIndexHint words the hint of a slow query for those who can set an index and for those who cannot.
-func queryIndexHint(sg collections.IndexSuggestion, admin bool) *indexAdvice {
+// timeoutErr adds the hint on an index to the error of a query that hit the time limit, where one is
+// due: such a query is the one an index helps most, and the error is all the caller gets.
+func timeoutErr(err error, a docs.Actor, col collections.Collection) error {
+	var te *collections.TimeoutError
+	if !errors.As(err, &te) || te.Hint == nil {
+		return err
+	}
+	h := queryIndexHint(*te.Hint, collections.CanManage(a, col), "index_help of describe_collection")
+	return userErr(te.Reason() + ". " + h.Reason)
+}
+
+// queryIndexHint words the hint of a slow query for those who can set an index and for those who
+// cannot; help says where the explanation of an index is.
+func queryIndexHint(sg collections.IndexSuggestion, admin bool, help string) *indexAdvice {
 	a := &indexAdvice{Field: sg.Field, Action: "add"}
-	slow := fmt.Sprintf("This query took %s: the collection has %d records and %s has no index, so it read every record "+
-		"(%d slow queries on %s in the last 14 days).", seconds(sg.TookMS), sg.Records, sg.Field, sg.SlowQueries, sg.Field)
+	slow := fmt.Sprintf("This query took %s: the collection has %d records and %s has no index, so it read every record to find "+
+		"the few it needed or to sort them (%d slow queries on %s in the last 14 days).", seconds(sg.TookMS), sg.Records, sg.Field, sg.SlowQueries, sg.Field)
 	if admin {
 		a.Reason = slow + " The user manages this collection and can make such queries fast with an index on " + sg.Field + ". " +
-			"Tell them in plain words what an index is (index_help) and ask whether to set it; only on their yes call " +
+			"Tell them in plain words what an index is (" + help + ") and ask whether to set it; only on their yes call " +
 			"manage_collection action=index field=" + sg.Field + "."
 		return a
 	}

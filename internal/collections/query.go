@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -47,9 +48,22 @@ type compiler struct {
 	fields []string
 	// negated counts the "not" around the condition being compiled.
 	negated int
-	// ranged lists the fields compared by range outside any "not": an index on them would serve the query.
+	// ranged lists the fields compared by range outside any "not": an index on them could serve the query.
 	ranged []string
+	// uses are those comparisons, one per field object of the filter, so that the hints can tell how
+	// many records they pick out (selective in indexes.go).
+	uses []rangeUse
 }
+
+// rangeUse is one field object of a filter with its range comparisons (gt, gte, lt, lte) outside any
+// "not": the part of the filter an index on the field could answer.
+type rangeUse struct {
+	field string
+	ops   map[string]any
+}
+
+// rangeOp says whether an operator compares by range.
+func rangeOp(op string) bool { return op == "gt" || op == "gte" || op == "lt" || op == "lte" }
 
 func (c *compiler) arg(v any) string {
 	c.args = append(c.args, v)
@@ -114,12 +128,19 @@ func (c *compiler) compile(filter any, depth int) (string, error) {
 				return "", invalid("filter: field %q takes an object of operators like {\"eq\": ...}", k)
 			}
 			c.useField(k)
+			use := rangeUse{field: f.Name, ops: map[string]any{}}
 			for _, op := range sortedKeys(ops) {
 				p, err := c.condition(f, op, ops[op])
 				if err != nil {
 					return "", err
 				}
 				parts = append(parts, p)
+				if rangeOp(op) && c.negated == 0 {
+					use.ops[op] = ops[op]
+				}
+			}
+			if len(use.ops) > 0 {
+				c.uses = append(c.uses, use)
 			}
 		}
 	}
@@ -374,11 +395,51 @@ func (s *Store) readTx(ctx context.Context, fn func(pgx.Tx) error) error {
 	}
 	if err := fn(tx); err != nil {
 		if strings.Contains(err.Error(), "statement timeout") {
-			return invalid("the query took longer than %s; narrow the filter", s.opt.QueryTimeout)
+			return &TimeoutError{Limit: s.opt.QueryTimeout}
 		}
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// TimeoutError says that a query took longer than the limit (Options.QueryTimeout). It is an
+// ErrInvalid: the caller can narrow the query. Hint is set when an index on a field would make such
+// queries fast and they recur (indexes.go).
+type TimeoutError struct {
+	Limit time.Duration
+	Hint  *IndexSuggestion
+}
+
+func (e *TimeoutError) Error() string {
+	return ErrInvalid.Error() + "\n" + e.Reason()
+}
+
+// Reason is the message without the mark of invalid input.
+func (e *TimeoutError) Reason() string {
+	return fmt.Sprintf("the query took longer than %s; narrow the filter", e.Limit)
+}
+
+func (e *TimeoutError) Is(target error) bool { return target == ErrInvalid }
+
+// slowHint counts a query for the hints on indexes when it took longer than Options.SlowQuery or hit
+// the time limit (err is a *TimeoutError), and returns the hint when one is due. The hint of a query
+// that hit the limit also goes into its error, because the slowest queries are the ones an index
+// helps most. Other errors count nothing.
+func (s *Store) slowHint(ctx context.Context, c Collection, cp *compiler, sorted string, start time.Time, err error) *IndexSuggestion {
+	if s.opt.MaxFieldIndexes <= 0 {
+		return nil
+	}
+	took := time.Since(start)
+	var te *TimeoutError
+	timedOut := errors.As(err, &te)
+	if (err != nil && !timedOut) || (!timedOut && took < s.opt.SlowQuery) {
+		return nil
+	}
+	hint := s.slowQuery(ctx, c, cp, sorted, took)
+	if timedOut {
+		te.Hint = hint
+	}
+	return hint
 }
 
 // page is a compiled query for one page of records.
@@ -534,12 +595,11 @@ func (s *Store) Query(ctx context.Context, a docs.Actor, id uuid.UUID, q Query) 
 		}
 		return err
 	})
+	hint := s.slowHint(ctx, c, p.cp, p.sorted, start, err)
 	if err != nil {
 		return QueryResult{}, err
 	}
-	if took := time.Since(start); took >= s.opt.SlowQuery && s.opt.MaxFieldIndexes > 0 {
-		res.IndexHint = s.slowQuery(ctx, c, p.cp.candidates(p.sorted), took)
-	}
+	res.IndexHint = hint
 	return res, nil
 }
 
@@ -769,12 +829,11 @@ func (s *Store) Aggregate(ctx context.Context, a docs.Actor, id uuid.UUID, q Agg
 		}
 		return err
 	})
+	hint := s.slowHint(ctx, c, cp, "", start, err)
 	if err != nil {
 		return AggregationResult{}, err
 	}
-	if took := time.Since(start); took >= s.opt.SlowQuery && s.opt.MaxFieldIndexes > 0 {
-		res.IndexHint = s.slowQuery(ctx, c, cp.candidates(""), took)
-	}
+	res.IndexHint = hint
 	return res, nil
 }
 
