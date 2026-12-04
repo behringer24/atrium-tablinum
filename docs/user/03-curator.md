@@ -21,7 +21,7 @@ A **curator** keeps the quality of a space. Curators review what authors submit,
 |---|---|
 | Everything an author can | yes |
 | See all drafts, returned entries and unreleased skill versions of the space | yes |
-| Review knowledge drafts (`review_knowledge`) | yes, not your own |
+| Review knowledge drafts (`review_knowledge`) | yes; your own only in a space with approval (see [Curators and their own drafts](#curators-and-their-own-drafts)) |
 | Change, move, archive and restore **any** entry of the space (in a space with approval, archiving an approved entry is yours, not the author's) | yes |
 | Review skills (`review_skill`), release (`publish_skill`), withdraw (`block_skill`) | yes (you cannot review your own versions) |
 | Archive and restore skills, read the skill archive | yes |
@@ -226,7 +226,7 @@ Only a **space admin or instance admin** can lift a block (`unblock_skill`), and
 
 **Do I have to approve everything?** No. Reject or return with a note. A short, helpful note is part of the job.
 
-**Can I approve my own entry?** No (admins can, marked `self`). Ask another curator.
+**Can I approve my own entry?** In a space with approval, yes: your own entries start as drafts there, and releasing one is a deliberate second step, marked `self` in the audit log. Prefer a colleague's review for anything others rely on. In a space without approval, no: there a draft is a request for a second look, so another curator approves it (admins of the space and instance admins can always release their own drafts).
 
 **What is the digest?** A SHA-256 fingerprint of all files of a skill version. It proves you approve exactly what you read.
 
