@@ -314,6 +314,12 @@ func (s *Store) readCursor(cur, bind string) (int, error) {
 }
 
 // readTx runs fn in a read-only transaction with the query time limit.
+//
+// Every statement in it is planned with its values (plan_cache_mode). pgx keeps each query as a prepared
+// statement, and after five runs Postgres may switch it to a generic plan, which knows neither the
+// collection nor the field: it estimates a small collection like the whole shared table and cannot use
+// an index that covers one collection or one field. Planning each run costs little next to reading
+// the records.
 func (s *Store) readTx(ctx context.Context, fn func(pgx.Tx) error) error {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -321,6 +327,9 @@ func (s *Store) readTx(ctx context.Context, fn func(pgx.Tx) error) error {
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, fmt.Sprintf("SET LOCAL statement_timeout = %d", s.opt.QueryTimeout.Milliseconds())); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "SET LOCAL plan_cache_mode = force_custom_plan"); err != nil {
 		return err
 	}
 	if err := fn(tx); err != nil {
