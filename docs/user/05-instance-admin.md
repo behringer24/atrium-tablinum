@@ -284,6 +284,8 @@ The section `collections` in `config.yaml` holds the limits and switches. A chan
 | `import_ttl` | 24 hours | after this, an import that was not committed is deleted |
 | `max_page_size` / `max_groups` / `query_timeout` | 1,000 / 10,000 / 15 s | records per page, groups of an aggregate, time limit of one query |
 | `undo_days` | 14 | days the state before the last migration of a collection is kept for an undo; `0` = no undo |
+| `max_field_indexes` / `max_field_indexes_total` | 5 / 100 | indexes on fields per collection and for the whole instance (see [Indexes on fields](#indexes-on-fields)); `max_field_indexes: 0` switches them off |
+| `slow_query` / `index_hint_min_records` / `index_hint_min_queries` | 1 s / 10,000 / 5 | when admins are told that an index would pay off: queries slower than `slow_query` on one field, at least `index_hint_min_queries` of them in 14 days, in a collection of at least `index_hint_min_records` records |
 
 For the counts, `0` means unlimited. A record holds at most 256 KB; that is not a setting.
 
@@ -295,17 +297,28 @@ The three counts are quotas like the others: *"Show the quota of the Sales space
 
 `collections.allow_iban_fields: true` (off by default, restart after the change) lets admins mark one text field of a collection as an IBAN field (`allow_iban`), for example for the bank details of partners. IBANs are then accepted in such fields only; every other field, every value in extra and every entry keeps refusing them, and card numbers and credentials are refused everywhere. The mark is a check of values, not a right: whoever reads the collection reads the field. Switch it on only after your organisation has decided that bank details belong in Atrium. If you switch it off again, IBANs are refused in those fields too: values already stored stay, but a record that holds one can no longer be changed until the IBAN is removed. Every later schema change of such a collection has to drop the mark, and dropping it migrates the records: it is applied only once no record holds an IBAN any more.
 
+### Indexes on fields
+
+Admins of a collection can set an **index** on a field (`manage_collection` with `index`). It works like the index of a book: queries that compare the field by range or sort by it read only the records they need instead of all of them, which matters from tens of thousands of records on. An index changes no record and no answer, only the speed; it costs disk space (about the size of the field's values) and a little time on every write. Atrium counts slow queries per field and tells the admins of a collection when an index would pay off, and when one has not been used for 30 days; the space admin guide explains it to them in plain words ([Making queries fast](04-space-admin.md#making-queries-fast-indexes)), the reference is [Collections](../collections.md#indexes).
+
+What concerns you:
+
+- **Limits.** `max_field_indexes` (default 5 per collection) and `max_field_indexes_total` (default 100 for the instance) bound the disk space and the write cost. With `max_field_indexes: 0` nobody can set one and no hints appear; indexes that exist stay until an admin removes them. As admin of every team space you can set and remove indexes there yourself.
+- **The migration account works at runtime too.** Only the owner of the schema may create an index, so a background task (`collection_indexes`, every 15 seconds) connects with `database.migration_url` when there is an index to build or drop, runs that one fixed statement and closes the connection. Nothing else is done with this account, and between such requests the server holds no connection with it. Keep `database.migration_url` (or `DATABASE_MIGRATION_URL`) set after the start, as compose does. `atrium_migrate` is a database account, not a container: `db-init` still exits after its run.
+- **Building takes time on large collections.** An index is built without blocking reading or writing (`CREATE INDEX CONCURRENTLY`), from seconds to a few minutes. A restart in the middle builds it again. If the database refuses (for example for lack of disk space), the index shows the state `failed` with the reason to the admin who asked.
+- **What to watch.** The audit log records `collection_index` with the field and `set` or `remove`. `admin_health` lists the background task `collection_indexes` with its last run and error.
+
 ### Uploads behind a reverse proxy
 
 The one-time upload links of imports (`POST /import/…` on `instance.base_url`) carry a whole CSV file, up to `max_upload_bytes`. Only this path needs a larger request size at the reverse proxy; everything else can stay at the usual 2 MB. The bundled nginx and `deploy/examples/Caddyfile` already allow 100 MB for `/import/`. For your own proxy, set the same for that path alone, without request buffering if the proxy offers it ([deployment](../deployment.md#requirements-for-every-proxy)). Without it, imports still work through the chat, and an upload larger than the proxy allows is refused with status 413.
 
 ### Cleanup
 
-A background task (`collection_cleanup`) runs every hour. It deletes imports that were not committed within `import_ttl` and the states kept for an undo once they are older than `undo_days`. There is nothing to do; until an import is committed, nothing of it reaches the records.
+A background task (`collection_cleanup`) runs every hour. It deletes imports that were not committed within `import_ttl`, the states kept for an undo once they are older than `undo_days`, and the counts of slow queries after 30 days. There is nothing to do; until an import is committed, nothing of it reaches the records.
 
 ### What to watch
 
-- The audit log records every change to a collection with counts, never values: `collection_create`, `collection_update` (with `admins_only`), `collection_schema` (version, whether it was a widening, how many records changed), `collection_undo`, `collection_archive`, `collection_unarchive`, `collection_delete` (with the number of records), `write_objects` and `import_commit` (records created, changed, deleted, unchanged, refused, values kept in extra) and `import_upload` (rows and bytes). Reads of records are not logged. *"What happened to collections this week?"* with `action: collection_*`.
+- The audit log records every change to a collection with counts, never values: `collection_create`, `collection_update` (with `admins_only`), `collection_schema` (version, whether it was a widening, how many records changed), `collection_undo`, `collection_index` (field, set or remove), `collection_archive`, `collection_unarchive`, `collection_delete` (with the number of records), `write_objects` and `import_commit` (records created, changed, deleted, unchanged, refused, values kept in extra) and `import_upload` (rows and bytes). Reads of records are not logged. *"What happened to collections this week?"* with `action: collection_*`.
 - Collections often hold personal data. What an assistant reads goes to the provider of that assistant; a query sends only the fields it selects and an aggregate only the sums. The descriptions of collections and fields are indexed for the search (and so go to the embedding service), the records are not. Agree with your data protection officer what may go into a collection, especially before switching IBAN fields on.
 
 ## Sending between users
@@ -395,7 +408,7 @@ notifications:
 | Spaces and members | `admin_create_space`, `admin_update_space`, `admin_archive_space`, `admin_restore_space`, `admin_delete_space`, `space_add_member`, `space_remove_member` |
 | Users and logins | `login`, `login_denied`, `client_consent` and `client_consent_denied` (client id, the name it gave, the host it sends the user back to), `account_linked`, `admin_offboard_user` (with `admin_right_removed`), `admin_reactivate_user`, `admin_grant_instance_admin`, `admin_revoke_instance_admin`, `revoke_my_sessions`, `admin_revoke_sessions`, `admin_revoke_all_sessions` (number of tokens), `admin_allowlist_add`, `admin_allowlist_remove`, `admin_group_*`, `purge_personal` |
 | Refusals | `denied` (tool and reason; role refusals, approval required, rate limits) |
-| Collections | `collection_create`, `collection_update`, `collection_schema`, `collection_undo`, `collection_archive`, `collection_unarchive`, `collection_delete`, `write_objects`, `import_upload`, `import_commit` (each with counts, never values; see [Collections](#what-to-watch)) |
+| Collections | `collection_create`, `collection_update`, `collection_schema`, `collection_undo`, `collection_index`, `collection_archive`, `collection_unarchive`, `collection_delete`, `write_objects`, `import_upload`, `import_commit` (each with counts, never values; see [Collections](#what-to-watch)) |
 | Instance | `admin_context_set`, `admin_context_clear`, `admin_instance_set`, `admin_quota_set` (scope, target, old and new values) |
 
 The server records `audit_purge` when the retention deletes old entries. Each entry has time, user, client label (`claude`, `chatgpt`, `claude-code`, `mcp-skills` for the `skills/*` methods, `api`, `system` for server-side events such as logins), action, space and details.
@@ -468,7 +481,7 @@ For more users and extra features, see [Editions](../licensing.md); with a Pro l
 A flaw in the server (or anybody holding its connection string) must not be able to switch off the triggers that freeze released skills, rewrite the audit log or change the schema. The compose setup therefore runs the server with a restricted account and sets the accounts up itself at every start (the service `db-init`, with `APP_DB_PASSWORD` and `MIGRATE_DB_PASSWORD` from `.env`). Without compose (and in a setup that connects as the superuser, where the server logs a warning at start), set the accounts up once with `scripts/db-roles.sql`:
 
 - `atrium_app` (the server): reads and writes the data, can only **append** to the audit log, cannot change the schema, create or drop tables or switch triggers off.
-- `atrium_migrate`: owns the schema and runs the migrations at start.
+- `atrium_migrate`: owns the schema, runs the migrations at start and builds the [indexes on fields](#indexes-on-fields) that admins ask for.
 
 Then set `database.url` to the first and `database.migration_url` to the second in `config.yaml` (compose does this through the environment). The steps are in [Deployment](../deployment.md#separate-database-accounts). An update that adds tables works without further steps.
 

@@ -285,6 +285,16 @@ type Collections struct {
 	QueryTimeout time.Duration `yaml:"query_timeout"`
 	// UndoDays is how long the state before a schema change is kept so that the change can be undone.
 	UndoDays int `yaml:"undo_days"`
+	// MaxFieldIndexes is the most indexes on fields an admin may set on one collection (0 = none, and
+	// no hints); MaxFieldIndexesTotal those of all collections together (0 = no limit).
+	MaxFieldIndexes      int `yaml:"max_field_indexes"`
+	MaxFieldIndexesTotal int `yaml:"max_field_indexes_total"`
+	// A query slower than SlowQuery that compares or sorts a field without an index is counted; once a
+	// collection holds IndexHintMinRecords records and IndexHintMinQueries such queries of one field
+	// were counted in 14 days, its admins get the hint that an index on the field would pay off.
+	SlowQuery           time.Duration `yaml:"slow_query"`
+	IndexHintMinRecords int           `yaml:"index_hint_min_records"`
+	IndexHintMinQueries int           `yaml:"index_hint_min_queries"`
 }
 
 // Defaults returns the configuration used for every field the YAML leaves out.
@@ -330,6 +340,8 @@ func Defaults() Config {
 			MaxUploadBytes: 100 << 20, MaxPartBytes: 1 << 20, MaxImportRows: 500000,
 			UploadLinkTTL: 15 * time.Minute, ImportTTL: 24 * time.Hour,
 			MaxPageSize: 1000, MaxGroups: 10000, QueryTimeout: 15 * time.Second, UndoDays: 14,
+			MaxFieldIndexes: 5, MaxFieldIndexesTotal: 100,
+			SlowQuery: time.Second, IndexHintMinRecords: 10000, IndexHintMinQueries: 5,
 		},
 		Policy: Policy{
 			DuplicateThreshold:              0.90,
@@ -419,6 +431,10 @@ func (c *Config) Validate() error {
 	if cl := c.Collections; cl.MaxUploadBytes < 1 || cl.MaxPartBytes < 1 || cl.MaxImportRows < 1 || cl.UploadLinkTTL < time.Minute ||
 		cl.ImportTTL < time.Hour || cl.MaxPageSize < 1 || cl.MaxGroups < 1 || cl.QueryTimeout < time.Second || cl.UndoDays < 0 {
 		add("collections: max_upload_bytes, max_part_bytes, max_import_rows, max_page_size and max_groups must be positive, upload_link_ttl at least 1m, import_ttl at least 1h, query_timeout at least 1s, undo_days 0 or more")
+	}
+	if cl := c.Collections; cl.MaxFieldIndexes < 0 || cl.MaxFieldIndexesTotal < 0 || cl.SlowQuery < 100*time.Millisecond ||
+		cl.IndexHintMinRecords < 1 || cl.IndexHintMinQueries < 1 {
+		add("collections: max_field_indexes and max_field_indexes_total must not be negative, slow_query must be at least 100ms, index_hint_min_records and index_hint_min_queries at least 1")
 	}
 	switch c.Instance.LogLevel {
 	case "", "debug", "info", "warn", "error":

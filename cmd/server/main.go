@@ -216,10 +216,18 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 	}
 	skillStore := skills.New(pool, spaceStore, skills.Options{AllowSelfApproval: cfg.Skills.AllowSelfApproval, Quota: quotaStore, Share: shareOpt, Notify: emitter})
 	cl := cfg.Collections
+	// Indexes on fields of collections are built with the account that owns the schema; the server's
+	// own account may not change it. With one account for both, ownerURL stays empty.
+	ownerURL := ""
+	if migrationURL != cfg.Database.URL {
+		ownerURL = migrationURL
+	}
 	collectionStore := collections.New(pool, spaceStore, docStore, quotaStore, collections.Options{
 		AllowIBANFields: cl.AllowIBANFields, MaxUploadBytes: cl.MaxUploadBytes, MaxPartBytes: cl.MaxPartBytes, MaxImportRows: cl.MaxImportRows,
 		UploadLinkTTL: cl.UploadLinkTTL, ImportTTL: cl.ImportTTL, MaxPageSize: cl.MaxPageSize, MaxGroups: cl.MaxGroups,
 		QueryTimeout: cl.QueryTimeout, UndoDays: cl.UndoDays,
+		MaxFieldIndexes: cl.MaxFieldIndexes, MaxFieldIndexesTotal: cl.MaxFieldIndexesTotal, OwnerURL: ownerURL,
+		SlowQuery: cl.SlowQuery, HintRecords: cl.IndexHintMinRecords, HintQueries: cl.IndexHintMinQueries,
 	})
 	searchSvc, err := search.New(pool, emb, search.Config{
 		FTSLanguages: cfg.Search.FTSLanguages, CandidatesPerMethod: cfg.Search.CandidatesPerMethod, RRFK: cfg.Search.RRFK,
@@ -258,7 +266,8 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 		}
 		return err
 	}})
-	// Imports that were not committed in time, and the states kept to undo a migration of a collection.
+	// Imports that were not committed in time, the states kept to undo a migration of a collection, and
+	// old counts of slow queries.
 	runner.AddPeriodic(jobs.Periodic{Name: "collection_cleanup", Every: time.Hour, Run: func(ctx context.Context) error {
 		n, err := collectionStore.PurgeImports(ctx)
 		if n > 0 {
@@ -267,9 +276,16 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 		if err != nil {
 			return err
 		}
-		_, err = collectionStore.PurgeBackups(ctx)
+		if _, err = collectionStore.PurgeBackups(ctx); err != nil {
+			return err
+		}
+		_, err = collectionStore.PurgeSlowQueries(ctx)
 		return err
 	}})
+	// Builds the indexes on fields that admins asked for and drops those they removed or whose
+	// collection was deleted. It connects with the account that owns the schema only when there is
+	// something to do.
+	runner.AddPeriodic(jobs.Periodic{Name: "collection_indexes", Every: 15 * time.Second, Run: collectionStore.MaintainIndexes})
 	if days := cfg.Spaces.Personal.RetentionDaysAfterOffboarding; days > 0 {
 		runner.AddPeriodic(jobs.Periodic{Name: "purge_offboarded", Every: time.Hour, Run: func(ctx context.Context) error {
 			n, err := docStore.PurgeOffboarded(ctx, days)

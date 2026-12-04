@@ -323,7 +323,15 @@ func (s *Store) ChangeSchema(ctx context.Context, a docs.Actor, id uuid.UUID, ch
 	if expected > 0 && expected != c.Version {
 		return MigrationReport{}, errors.Join(ErrConflict, fmt.Errorf("the schema is at version %d, not %d: load it again (describe_collection)", c.Version, expected))
 	}
-	rep := MigrationReport{Widening: !pass, Version: c.Version, Changes: notes}
+	indexes, err := loadIndexes(ctx, tx, c.ID, true, false)
+	if err != nil {
+		return MigrationReport{}, err
+	}
+	indexChanges, indexNotes, err := planIndexes(indexes, ch.Schema, ch.Renames)
+	if err != nil {
+		return MigrationReport{}, err
+	}
+	rep := MigrationReport{Widening: !pass, Version: c.Version, Changes: append(notes, indexNotes...)}
 	if pass {
 		if err := s.migrate(ctx, tx, c, ch, &rep, dryRun); err != nil {
 			return MigrationReport{}, err
@@ -357,6 +365,9 @@ func (s *Store) ChangeSchema(ctx context.Context, a docs.Actor, id uuid.UUID, ch
 		if _, err := tx.Exec(ctx, `DELETE FROM collection_backups WHERE collection_id = $1`, c.ID); err != nil {
 			return MigrationReport{}, err
 		}
+	}
+	if err := applyIndexChanges(ctx, tx, c.ID, indexChanges, a.User.ID); err != nil {
+		return MigrationReport{}, err
 	}
 	next = c
 	next.Schema = ch.Schema
@@ -589,6 +600,14 @@ SELECT (SELECT count(*) FROM collection_backups WHERE collection_id = $1 AND sch
 		return MigrationReport{}, err
 	}
 	_ = prev.Validate(true) // normalizes; a stored schema was valid when it was written
+	indexes, err := loadIndexes(ctx, tx, c.ID, true, false)
+	if err != nil {
+		return MigrationReport{}, err
+	}
+	indexChanges, indexNotes, err := planIndexes(indexes, prev, nil)
+	if err != nil {
+		return MigrationReport{}, err
+	}
 	next := c
 	next.Schema = prev
 	text, err := s.docs.PrepareCollectionText(ctx, next.Name, describeText(next))
@@ -603,8 +622,12 @@ UPDATE collection_objects o SET data = b.data, extra = b.extra, key = b.key, mat
 FROM collection_backups b WHERE b.collection_id = $1 AND b.schema_version = $2 AND b.object_id = o.id`, c.ID, c.Version-1, a.User.ID); err != nil {
 		return MigrationReport{}, err
 	}
-	rep := MigrationReport{Applied: true, Version: c.Version + 1, Objects: objects, Changed: objects, Changes: []string{fmt.Sprintf("back to the schema of version %d", c.Version-1)}}
+	rep := MigrationReport{Applied: true, Version: c.Version + 1, Objects: objects, Changed: objects,
+		Changes: append([]string{fmt.Sprintf("back to the schema of version %d", c.Version-1)}, indexNotes...)}
 	if err := writeSchemaVersion(ctx, tx, c.ID, rep.Version, prev, a.User.ID); err != nil {
+		return MigrationReport{}, err
+	}
+	if err := applyIndexChanges(ctx, tx, c.ID, indexChanges, a.User.ID); err != nil {
 		return MigrationReport{}, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE collections SET fields = $2, key_fields = $3, compare_fields = $4, schema_version = $5,

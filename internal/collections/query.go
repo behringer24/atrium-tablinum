@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,6 +45,10 @@ type compiler struct {
 	conds int
 	// fields lists the fields the filter uses, for the report of missing values.
 	fields []string
+	// negated counts the "not" around the condition being compiled.
+	negated int
+	// ranged lists the fields compared by range outside any "not": an index on them would serve the query.
+	ranged []string
 }
 
 func (c *compiler) arg(v any) string {
@@ -92,7 +97,9 @@ func (c *compiler) compile(filter any, depth int) (string, error) {
 			}
 			parts = append(parts, "("+strings.Join(sub, op)+")")
 		case "not":
+			c.negated++
 			p, err := c.compile(v, depth+1)
+			c.negated--
 			if err != nil {
 				return "", err
 			}
@@ -149,16 +156,43 @@ func filterValue(f Field, v any) (any, error) {
 	return f.Check(v)
 }
 
-// expr is the SQL expression of a field's value, typed for comparisons.
+// expr is the SQL expression of a field's value, typed for comparisons; an index on the field is built
+// on the same expression (valueSQL).
 func (c *compiler) expr(f Field) string {
 	name := c.arg(f.Name)
 	switch f.Type {
 	case TypeInteger, TypeNumber:
-		return "(o.data->>" + name + ")::numeric"
+		return valueSQL(kindNumber, "o.data", name)
 	case TypeBoolean:
 		return "(o.data->>" + name + ")::boolean"
 	}
-	return "(o.data->>" + name + ")"
+	return valueSQL(kindText, "o.data", name)
+}
+
+// exact makes a condition false instead of unknown where a "not" is around it, so that "not" includes
+// the records without a value. Elsewhere unknown and false select alike, and the bare comparison is
+// what an index on the field can answer.
+func (c *compiler) exact(p string) string {
+	if c.negated > 0 {
+		return "COALESCE(" + p + ", false)"
+	}
+	return p
+}
+
+// candidates are the fields of a query that an index could serve, among those that can have one:
+// compared by range outside any "not", and the first sort field.
+func (c *compiler) candidates(sorted string) []string {
+	var out []string
+	for _, n := range append(append([]string{}, c.ranged...), sorted) {
+		f, ok := c.sc.Field(n)
+		if !ok || slices.Contains(out, n) {
+			continue
+		}
+		if kind, _ := indexKind(f); kind != "" {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 func (c *compiler) condition(f Field, op string, v any) (string, error) {
@@ -209,7 +243,7 @@ func (c *compiler) condition(f Field, op string, v any) (string, error) {
 			return "(o.data @> " + c.arg(string(doc)) + "::jsonb)", nil
 		case TypeText:
 			esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
-			return "COALESCE((o.data->>" + c.arg(f.Name) + ") ILIKE " + c.arg("%"+esc+"%") + ", false)", nil
+			return c.exact("(o.data->>" + c.arg(f.Name) + ") ILIKE " + c.arg("%"+esc+"%")), nil
 		}
 		return "", bad("is available for text and list fields")
 	case "eq", "ne", "gt", "gte", "lt", "lte":
@@ -229,6 +263,9 @@ func (c *compiler) condition(f Field, op string, v any) (string, error) {
 			return "(o.data @> " + c.arg(string(doc)) + "::jsonb)", nil
 		}
 		sqlOp := map[string]string{"ne": "<>", "gt": ">", "gte": ">=", "lt": "<", "lte": "<="}[op]
+		if op != "ne" && c.negated == 0 && !slices.Contains(c.ranged, f.Name) {
+			c.ranged = append(c.ranged, f.Name)
+		}
 		var p string
 		switch f.Type {
 		case TypeInteger, TypeNumber:
@@ -238,7 +275,7 @@ func (c *compiler) condition(f Field, op string, v any) (string, error) {
 		default:
 			p = c.expr(f) + " " + sqlOp + " " + c.arg(keyText(val))
 		}
-		return "COALESCE(" + p + ", false)", nil
+		return c.exact(p), nil
 	}
 	return "", invalid("filter: unknown operator %q (use %s)", op, strings.Join(operators, ", "))
 }
@@ -274,6 +311,9 @@ type QueryResult struct {
 	// a comparison.
 	Missing map[string]int `json:"missing,omitempty"`
 	Parked  map[string]int `json:"parked,omitempty"`
+	// IndexHint says that an index on a field would have made this slow query fast, once such queries
+	// recur (indexes.go).
+	IndexHint *IndexSuggestion `json:"index_hint,omitempty"`
 }
 
 type cursorState struct {
@@ -341,68 +381,101 @@ func (s *Store) readTx(ctx context.Context, fn func(pgx.Tx) error) error {
 	return tx.Commit(ctx)
 }
 
+// page is a compiled query for one page of records.
+type page struct {
+	sql, where string
+	args       []any
+	whereArgs  int // the parameters of where; the sort adds more that only the page query uses
+	cp         *compiler
+	sorted     string // the first sort field
+	sel        []string
+	limit      int
+	offset     int
+	bind       string
+}
+
+// planPage compiles a query for one page of records of the collection.
+func (s *Store) planPage(c Collection, a docs.Actor, q Query) (page, error) {
+	cp := &compiler{sc: c.Schema}
+	cp.arg(c.ID)
+	p := page{cp: cp, where: "o.collection_id = $1"}
+	if len(q.Filter) > 0 {
+		cond, err := cp.compile(q.Filter, 0)
+		if err != nil {
+			return page{}, err
+		}
+		p.where += " AND " + cond
+	}
+	p.whereArgs = len(cp.args)
+	if len(q.Sort) > maxSortFields {
+		return page{}, invalid("sort by at most %d fields", maxSortFields)
+	}
+	var order []string
+	for i, sk := range q.Sort {
+		f, ok := c.Schema.Field(sk.Field)
+		if !ok {
+			return page{}, invalid("sort: field %q is not in the schema", sk.Field)
+		}
+		if f.Type == TypeList {
+			return page{}, invalid("sort: a list field cannot be sorted")
+		}
+		cp.useField(f.Name)
+		if i == 0 {
+			p.sorted = f.Name
+		}
+		// Records without a value come last either way. An index read backwards gives them first, so
+		// where no matching record can lack the value (a required field, or one the filter names at its
+		// top level, which keeps either only records with a value or only those without), the order is
+		// written so that the index serves it.
+		dir := " ASC NULLS LAST"
+		if sk.Desc {
+			dir = " DESC NULLS LAST"
+			if _, named := q.Filter[f.Name]; f.Required || named {
+				dir = " DESC"
+			}
+		}
+		order = append(order, cp.expr(f)+dir)
+	}
+	order = append(order, "o.id")
+	for _, n := range q.Select {
+		if _, ok := c.Schema.Field(n); !ok {
+			return page{}, invalid("select: field %q is not in the schema", n)
+		}
+		p.sel = append(p.sel, n)
+	}
+	p.limit = q.Limit
+	if p.limit <= 0 {
+		p.limit = DefaultPageSize
+	}
+	p.limit = min(p.limit, s.opt.MaxPageSize)
+	p.bind = s.bindHash(c, a, q)
+	if q.Cursor != "" {
+		var err error
+		if p.offset, err = s.readCursor(q.Cursor, p.bind); err != nil {
+			return page{}, err
+		}
+	}
+	p.args = cp.args
+	p.sql = `SELECT o.id, o.revision, o.data, o.extra, o.updated_at FROM collection_objects o WHERE ` + p.where +
+		` ORDER BY ` + strings.Join(order, ", ") + fmt.Sprintf(" LIMIT %d OFFSET %d", p.limit+1, p.offset)
+	return p, nil
+}
+
 // Query returns matching records, a page at a time.
 func (s *Store) Query(ctx context.Context, a docs.Actor, id uuid.UUID, q Query) (QueryResult, error) {
 	c, err := s.Get(ctx, a, id)
 	if err != nil {
 		return QueryResult{}, err
 	}
-	cp := &compiler{sc: c.Schema}
-	cp.arg(c.ID)
-	where := "o.collection_id = $1"
-	if len(q.Filter) > 0 {
-		p, err := cp.compile(q.Filter, 0)
-		if err != nil {
-			return QueryResult{}, err
-		}
-		where += " AND " + p
+	p, err := s.planPage(c, a, q)
+	if err != nil {
+		return QueryResult{}, err
 	}
-	whereArgs := len(cp.args) // the sort below adds parameters that only the page query uses
-	if len(q.Sort) > maxSortFields {
-		return QueryResult{}, invalid("sort by at most %d fields", maxSortFields)
-	}
-	var order []string
-	for _, sk := range q.Sort {
-		f, ok := c.Schema.Field(sk.Field)
-		if !ok {
-			return QueryResult{}, invalid("sort: field %q is not in the schema", sk.Field)
-		}
-		if f.Type == TypeList {
-			return QueryResult{}, invalid("sort: a list field cannot be sorted")
-		}
-		cp.useField(f.Name)
-		dir := " ASC"
-		if sk.Desc {
-			dir = " DESC"
-		}
-		order = append(order, cp.expr(f)+dir+" NULLS LAST")
-	}
-	order = append(order, "o.id")
-	var sel []string
-	for _, n := range q.Select {
-		if _, ok := c.Schema.Field(n); !ok {
-			return QueryResult{}, invalid("select: field %q is not in the schema", n)
-		}
-		sel = append(sel, n)
-	}
-	limit := q.Limit
-	if limit <= 0 {
-		limit = DefaultPageSize
-	}
-	limit = min(limit, s.opt.MaxPageSize)
-	bind := s.bindHash(c, a, q)
-	offset := 0
-	if q.Cursor != "" {
-		if offset, err = s.readCursor(q.Cursor, bind); err != nil {
-			return QueryResult{}, err
-		}
-	}
+	limit := p.limit
 	res := QueryResult{Objects: []Object{}}
+	start := time.Now()
 	err = s.readTx(ctx, func(tx pgx.Tx) error {
-		args := append([]any{}, cp.args...)
-		sql := `SELECT o.id, o.revision, o.data, o.extra, o.updated_at FROM collection_objects o WHERE ` + where +
-			` ORDER BY ` + strings.Join(order, ", ") + fmt.Sprintf(" LIMIT %d OFFSET %d", limit+1, offset)
-		rows, err := tx.Query(ctx, sql, args...)
+		rows, err := tx.Query(ctx, p.sql, p.args...)
 		if err != nil {
 			return err
 		}
@@ -421,9 +494,9 @@ func (s *Store) Query(ctx context.Context, a docs.Actor, id uuid.UUID, q Query) 
 				rows.Close()
 				return err
 			}
-			if len(sel) > 0 {
+			if len(p.sel) > 0 {
 				picked := map[string]any{}
-				for _, n := range sel {
+				for _, n := range p.sel {
 					if v, ok := o.Data[n]; ok {
 						picked[n] = v
 					}
@@ -447,22 +520,25 @@ func (s *Store) Query(ctx context.Context, a docs.Actor, id uuid.UUID, q Query) 
 		}
 		if len(res.Objects) > limit {
 			res.Objects = res.Objects[:limit]
-			res.NextCursor = s.signCursor(cursorState{Offset: offset + limit, Bind: bind})
+			res.NextCursor = s.signCursor(cursorState{Offset: p.offset + limit, Bind: p.bind})
 		}
 		if q.Count {
 			var n int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM collection_objects o WHERE `+where, args[:whereArgs]...).Scan(&n); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM collection_objects o WHERE `+p.where, p.args[:p.whereArgs]...).Scan(&n); err != nil {
 				return err
 			}
 			res.Total = &n
 		}
-		if len(cp.fields) > 0 {
-			res.Missing, res.Parked, err = missingValues(ctx, tx, c.ID, cp.fields)
+		if len(p.cp.fields) > 0 {
+			res.Missing, res.Parked, err = missingValues(ctx, tx, c.ID, p.cp.fields)
 		}
 		return err
 	})
 	if err != nil {
 		return QueryResult{}, err
+	}
+	if took := time.Since(start); took >= s.opt.SlowQuery && s.opt.MaxFieldIndexes > 0 {
+		res.IndexHint = s.slowQuery(ctx, c, p.cp.candidates(p.sorted), took)
 	}
 	return res, nil
 }
@@ -509,9 +585,10 @@ type Group struct {
 type AggregationResult struct {
 	Groups []Group `json:"groups"`
 	// Truncated is set when there were more groups than the limit.
-	Truncated bool           `json:"truncated,omitempty"`
-	Missing   map[string]int `json:"missing,omitempty"`
-	Parked    map[string]int `json:"parked,omitempty"`
+	Truncated bool             `json:"truncated,omitempty"`
+	Missing   map[string]int   `json:"missing,omitempty"`
+	Parked    map[string]int   `json:"parked,omitempty"`
+	IndexHint *IndexSuggestion `json:"index_hint,omitempty"`
 }
 
 // Aggregate counts, sums and averages over the matching records, in groups.
@@ -628,6 +705,7 @@ func (s *Store) Aggregate(ctx context.Context, a docs.Actor, id uuid.UUID, q Agg
 	}
 	sql += orderBy + fmt.Sprintf(" LIMIT %d", limit+1)
 	res := AggregationResult{Groups: []Group{}}
+	start := time.Now()
 	err = s.readTx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, sql, cp.args...)
 		if err != nil {
@@ -693,6 +771,9 @@ func (s *Store) Aggregate(ctx context.Context, a docs.Actor, id uuid.UUID, q Agg
 	})
 	if err != nil {
 		return AggregationResult{}, err
+	}
+	if took := time.Since(start); took >= s.opt.SlowQuery && s.opt.MaxFieldIndexes > 0 {
+		res.IndexHint = s.slowQuery(ctx, c, cp.candidates(""), took)
 	}
 	return res, nil
 }

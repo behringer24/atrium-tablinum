@@ -46,6 +46,21 @@ type Options struct {
 	MaxGroups       int
 	QueryTimeout    time.Duration
 	UndoDays        int
+	// MaxFieldIndexes is the most indexes on fields a collection may have (0 = admins cannot set any);
+	// MaxFieldIndexesTotal those of all collections together (0 = no limit).
+	MaxFieldIndexes      int
+	MaxFieldIndexesTotal int
+	// OwnerURL is the account that owns the schema (database.migration_url): indexes on fields are built
+	// and dropped with it, because the server's account may not change the schema. Empty = a connection
+	// of the pool (an installation with one account).
+	OwnerURL string
+	// SlowQuery, HintRecords and HintQueries decide when a hint says that an index would pay off: a
+	// query slower than SlowQuery that compares or sorts a field without an index is counted, and the
+	// hint comes once the collection holds HintRecords records and HintQueries such queries were counted
+	// in 14 days. Defaults 1s, 10000 and 5.
+	SlowQuery   time.Duration
+	HintRecords int
+	HintQueries int
 }
 
 func (o *Options) defaults() {
@@ -72,6 +87,15 @@ func (o *Options) defaults() {
 	}
 	if o.QueryTimeout <= 0 {
 		o.QueryTimeout = 15 * time.Second
+	}
+	if o.SlowQuery <= 0 {
+		o.SlowQuery = time.Second
+	}
+	if o.HintRecords <= 0 {
+		o.HintRecords = 10000
+	}
+	if o.HintQueries <= 0 {
+		o.HintQueries = 5
 	}
 }
 

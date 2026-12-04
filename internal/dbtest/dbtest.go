@@ -64,6 +64,22 @@ func NewPool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
+// OwnerURL is the account that owns the schema of the test database of pool when the tests run as the
+// server account of the hardened setup (ATRIUM_TEST_RESTRICTED), and empty otherwise, where the pool's
+// own account owns it.
+func OwnerURL(pool *pgxpool.Pool) string {
+	if os.Getenv("ATRIUM_TEST_RESTRICTED") == "" {
+		return ""
+	}
+	u, err := url.Parse(os.Getenv("ATRIUM_TEST_DATABASE_URL"))
+	if err != nil {
+		return ""
+	}
+	u.User = url.UserPassword("atrium_migrate", "migrate-pw")
+	u.Path = "/" + pool.Config().ConnConfig.Database
+	return u.String()
+}
+
 // restricted applies scripts/db-roles.sql to the test database and returns a pool that connects as
 // the server account of the hardened setup, to check that the code needs no more than that account
 // has. Tests that tamper with the schema on purpose (switching triggers off) fail in this mode.

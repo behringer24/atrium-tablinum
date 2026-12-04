@@ -196,6 +196,19 @@ collections:
   # Days the state before the last migration of a collection's records is kept, so that it can be
   # undone; 0 = no undo.
   undo_days: 14
+  # Indexes on fields: an admin of a collection sets one on a field that queries often compare by
+  # range or sort by, which makes those queries fast in large collections (docs/collections.md,
+  # "Indexes"). They are built and dropped in the background with the account of
+  # database.migration_url, the only one allowed to change the schema. Most per collection
+  # (0 = admins cannot set any, and no hints) and for the whole instance (0 = no limit).
+  max_field_indexes: 5
+  max_field_indexes_total: 100
+  # Hints: a query slower than slow_query that compares or sorts a field without an index is counted.
+  # Once a collection holds index_hint_min_records records and one field had index_hint_min_queries
+  # such queries in 14 days, its admins are told that an index on the field would pay off.
+  slow_query: 1s
+  index_hint_min_records: 10000
+  index_hint_min_queries: 5
 
 notifications:
   # true: tell people that something waits for them: curators that a draft waits for review, authors

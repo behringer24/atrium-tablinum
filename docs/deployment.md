@@ -35,7 +35,7 @@ The server must not run as the database's superuser: a flaw in it, or anybody wh
 | Account | Does | Cannot |
 |---|---|---|
 | `atrium_app` (the server, `database.url`) | Read and write the data, append to the audit log | Change the schema, create or drop tables, switch triggers off, alter or delete an audit entry, read the migration list |
-| `atrium_migrate` (`database.migration_url`) | Owns the schema and runs the migrations at start | Nothing is run with it besides the migrations |
+| `atrium_migrate` (`database.migration_url`) | Owns the schema, runs the migrations at start, and builds and drops the indexes on fields that admins of collections ask for | Nothing else is run with it |
 
 **With the compose setup nothing is left to do.** The service `db-init` runs `scripts/db-roles.sql` as the superuser before the server starts, creates the accounts with the passwords `APP_DB_PASSWORD` and `MIGRATE_DB_PASSWORD` from `.env`, and exits; the server gets `DATABASE_URL` (the first account) and `DATABASE_MIGRATION_URL` (the second) from the same file. The script changes nothing that is already right, so it is safe on every start. A new installation starts hardened from its first start. The superuser's password (`POSTGRES_PASSWORD`) is used only by `postgres`, `db-init` and the backup.
 
@@ -48,6 +48,8 @@ psql -U <superuser> -d <database> -v ON_ERROR_STOP=1   -v app_password='...' -v 
 ```
 
 Then set `database.url` to `postgres://atrium_app:<app password>@<host>:5432/<database>` and `database.migration_url` (or the environment variable `DATABASE_MIGRATION_URL`) to `postgres://atrium_migrate:<migrate password>@<host>:5432/<database>`, and restart. At start the migrations run with the second account and the server then continues with the first. Tables, sequences and functions that later migrations create are usable by the server without further steps. Keep `atrium_migrate`'s password only where the server starts, and keep the superuser's out of the server's environment. The server logs a warning at start while it still runs as a superuser.
+
+**Indexes on fields of collections** (see [Collections](collections.md#indexes)) change the schema, which only the owner may do. When an admin of a collection sets or removes one, a background task of the server connects with `atrium_migrate`, builds or drops that one index from a fixed statement (field name checked, ID of the collection), and closes the connection again. Between such requests the server holds no connection with this account. `atrium_migrate` is a database account, not a container: `db-init` still exits after it has set up the accounts, and nothing else has to run. Without `database.migration_url` the one account of the server does it.
 
 The test suite can run the integration tests with the restricted account (`ATRIUM_TEST_RESTRICTED=1 go test -p 1 ./...`), to check that no code path needs more. The one test that tampers with the schema on purpose (switching triggers off) fails in that mode, which is the point.
 

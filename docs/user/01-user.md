@@ -282,6 +282,8 @@ You can create your own private skills. Say *"File this as a skill called weekly
 
 **Can I export a collection?** Not yet. `export_knowledge` exports entries only. You can ask the assistant to list the records you need.
 
+**My assistant says a question was slow and an admin could set an index. What does that mean?** In a large collection, questions that compare a field by range (*"more than"*, *"before"*) or sort by it read every record unless the field has an index, which works like the index of a book. The answer is still complete and correct, just slower. If you ask such questions often, tell an admin of the collection (*"Who are the admins of the Sales space?"*); they can set the index, which changes nothing but the speed.
+
 **Can I use Atrium from several assistants at once?** Yes, each assistant connects separately and appears in your sessions.
 
 **How do I stop an assistant from using Atrium?** Remove the connector in the assistant, and end its session with `revoke_my_sessions`.
