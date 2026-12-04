@@ -352,13 +352,21 @@ func TestCollectionIndexesThroughTools(t *testing.T) {
 	lead, viewer := e.session(t, "lead@x.de"), e.session(t, "viewer@x.de")
 	e.mustCall(t, lead, "manage_collection", map[string]any{"action": "create", "space": "sales", "name": "Partners", "fields": partnerFields, "key": []any{"partner_id"}})
 	var records []any
-	for i := range 4 {
+	for i := range 20 {
 		records = append(records, map[string]any{"data": map[string]any{"partner_id": fmt.Sprintf("P-%d", i), "company_name": "x", "annual_revenue": i * 1000}})
 	}
 	e.mustCall(t, lead, "write_objects", map[string]any{"collection": "partners", "records": records})
 
-	// The first slow query counts; from the second on the hint comes, worded for the caller.
-	big := map[string]any{"collection": "partners", "filter": map[string]any{"annual_revenue": map[string]any{"gte": 1500}}}
+	// A query over all records is not counted: an index would not make it faster.
+	all := map[string]any{"collection": "partners", "filter": map[string]any{"annual_revenue": map[string]any{"gte": 0}}}
+	for range 2 {
+		if q := e.mustCall(t, viewer, "query_objects", all); q["index_hint"] != nil {
+			t.Fatalf("a hint for a query over all records: %v", q)
+		}
+	}
+	// The first slow query that picks out few records counts; from the second on the hint comes,
+	// worded for the caller.
+	big := map[string]any{"collection": "partners", "filter": map[string]any{"annual_revenue": map[string]any{"gte": 18500}}}
 	if q := e.mustCall(t, viewer, "query_objects", big); q["index_hint"] != nil {
 		t.Fatalf("a hint after one slow query: %v", q)
 	}
@@ -421,5 +429,50 @@ func TestCollectionIndexesThroughTools(t *testing.T) {
 	set["remove"] = true
 	if res := e.mustCall(t, lead, "manage_collection", set); !strings.Contains(res["message"].(string), "removed in the background") {
 		t.Fatalf("remove: %v", res)
+	}
+}
+
+// A query stopped at the time limit says in its error that an index would help, once that is due.
+func TestCollectionTimeoutHintThroughTools(t *testing.T) {
+	e := setup(t, 0)
+	e.srv.Collections = collections.New(e.srv.Pool, e.spaces, e.srv.Docs, e.quota, collections.Options{UndoDays: 14,
+		MaxFieldIndexes: 2, OwnerURL: dbtest.OwnerURL(e.srv.Pool), QueryTimeout: 200 * time.Millisecond, SlowQuery: time.Hour,
+		HintRecords: 3, HintQueries: 2})
+	e.team(t, "sales", "Sales", false, map[string]authz.Role{"lead@x.de": authz.Admin, "viewer@x.de": authz.Reader})
+	lead, viewer := e.session(t, "lead@x.de"), e.session(t, "viewer@x.de")
+	e.mustCall(t, lead, "manage_collection", map[string]any{"action": "create", "space": "sales", "name": "Partners", "fields": partnerFields, "key": []any{"partner_id"}})
+	var records []any
+	for i := range 20 {
+		records = append(records, map[string]any{"data": map[string]any{"partner_id": fmt.Sprintf("P-%d", i), "company_name": "x", "annual_revenue": i * 1000}})
+	}
+	e.mustCall(t, lead, "write_objects", map[string]any{"collection": "partners", "records": records})
+	// stopped runs the query while the records are locked, so that the time limit stops it; the lock
+	// goes after 700 ms, when the sample of the hint waits for it.
+	stopped := func(s *mcp.ClientSession) string {
+		tx, err := e.srv.Pool.Begin(e.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(e.ctx, `LOCK TABLE collection_objects IN ACCESS EXCLUSIVE MODE`); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		go func() {
+			time.Sleep(700 * time.Millisecond)
+			_ = tx.Rollback(e.ctx)
+			close(done)
+		}()
+		_, msg := e.call(t, s, "query_objects", map[string]any{"collection": "partners", "filter": map[string]any{"annual_revenue": map[string]any{"lt": 1000}}})
+		<-done
+		return msg
+	}
+	if msg := stopped(viewer); !strings.Contains(msg, "took longer than 200ms; narrow the filter") || strings.Contains(msg, "index") {
+		t.Fatalf("first stopped query: %q", msg)
+	}
+	if msg := stopped(viewer); !strings.Contains(msg, "no index") || !strings.Contains(msg, "An admin of the collection") {
+		t.Fatalf("stopped query of a reader: %q", msg)
+	}
+	if msg := stopped(lead); !strings.Contains(msg, "action=index field=annual_revenue") || !strings.Contains(msg, "index_help of describe_collection") {
+		t.Fatalf("stopped query of an admin: %q", msg)
 	}
 }

@@ -224,7 +224,8 @@ func TestIndexHints(t *testing.T) {
 	if _, err := e.store.Write(e.ctx, lead, c.ID, collections.WriteParams{Items: items(data...)}); err != nil {
 		t.Fatal(err)
 	}
-	ranged := collections.Query{Filter: map[string]any{"weight": map[string]any{"gt": 10}, "in_stock": map[string]any{"eq": true}}}
+	// weight > 54 picks out 5 of the 60 records, few enough for an index to pay off.
+	ranged := collections.Query{Filter: map[string]any{"weight": map[string]any{"gt": 54}, "in_stock": map[string]any{"eq": true}}}
 	// The first slow query is counted, the second brings the hint; eq and yes/no fields never do.
 	q, err := e.store.Query(e.ctx, viewer, c.ID, ranged)
 	if err != nil || q.IndexHint != nil {
@@ -234,9 +235,18 @@ func TestIndexHints(t *testing.T) {
 	if err != nil || q.IndexHint == nil || q.IndexHint.Field != "weight" || q.IndexHint.SlowQueries != 2 || q.IndexHint.Records != 60 {
 		t.Fatalf("hint after two queries: %+v %v", q.IndexHint, err)
 	}
-	ag, err := e.store.Aggregate(e.ctx, viewer, c.ID, collections.Aggregation{Filter: map[string]any{"price": map[string]any{"lte": 5}}})
+	ag, err := e.store.Aggregate(e.ctx, viewer, c.ID, collections.Aggregation{Filter: map[string]any{"price": map[string]any{"lte": 4}}})
 	if err != nil || ag.IndexHint != nil {
 		t.Fatalf("aggregate after one query on price: %+v %v", ag.IndexHint, err)
+	}
+	// A range that almost every record falls into reads them all, with an index or without: such
+	// queries are not counted, however slow, so price gets no second count and no hint.
+	for range 2 {
+		ag, err = e.store.Aggregate(e.ctx, viewer, c.ID, collections.Aggregation{Filter: map[string]any{"price": map[string]any{"gte": 0}},
+			Metrics: []collections.Metric{{Op: "sum", Field: "price"}}})
+		if err != nil || ag.IndexHint != nil {
+			t.Fatalf("aggregate over all records: %+v %v", ag.IndexHint, err)
+		}
 	}
 	sugg, err := e.store.IndexSuggestions(e.ctx, viewer, c.ID)
 	if err != nil || len(sugg) != 1 || sugg[0].Field != "weight" || sugg[0].Action != "add" {
@@ -252,8 +262,76 @@ func TestIndexHints(t *testing.T) {
 	if q, err = e.store.Query(e.ctx, viewer, c.ID, ranged); err != nil || q.IndexHint != nil {
 		t.Fatalf("hint with the index: %+v %v", q.IndexHint, err)
 	}
+	// Sorting by a field counts without a filter: an index gives the first page in order. With the
+	// count from the aggregate above, this one brings the hint on price.
+	q, err = e.store.Query(e.ctx, viewer, c.ID, collections.Query{Sort: []collections.SortKey{{Field: "price", Desc: true}}, Limit: 5})
+	if err != nil || q.IndexHint == nil || q.IndexHint.Field != "price" || q.IndexHint.SlowQueries != 2 {
+		t.Fatalf("hint after sorting: %+v %v", q.IndexHint, err)
+	}
 	if _, err := e.store.PurgeSlowQueries(e.ctx); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A query stopped at the time limit is the slowest of all: it counts too, and its error carries the
+// hint. A lock on the records holds the query until the limit stops it.
+func TestIndexHintOnTimeout(t *testing.T) {
+	e := setup(t, collections.Options{})
+	e.store = collections.New(e.pool, e.spaces, e.docs, e.quota, collections.Options{MaxFieldIndexes: 5, OwnerURL: dbtest.OwnerURL(e.pool),
+		QueryTimeout: 200 * time.Millisecond, SlowQuery: time.Hour, HintRecords: 50, HintQueries: 2})
+	shop := e.team(t, "shop", false, map[string]authz.Role{"lead@x.de": authz.Admin})
+	lead := e.actor(t, "lead@x.de")
+	c, err := e.store.Create(e.ctx, lead, collections.CreateParams{ParentID: shop.ID, Name: "Products", Schema: products()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lead = e.actor(t, "lead@x.de")
+	var data []map[string]any
+	for i := range 60 {
+		data = append(data, map[string]any{"sku": fmt.Sprintf("S-%d", i), "price": i, "weight": i})
+	}
+	if _, err := e.store.Write(e.ctx, lead, c.ID, collections.WriteParams{Items: items(data...)}); err != nil {
+		t.Fatal(err)
+	}
+	// blocked runs fn while the records are locked; the lock goes after 700 ms, when the query has
+	// been stopped and the sample of the hint waits for it.
+	blocked := func(fn func() error) error {
+		tx, err := e.pool.Begin(e.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(e.ctx, `LOCK TABLE collection_objects IN ACCESS EXCLUSIVE MODE`); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		go func() {
+			time.Sleep(700 * time.Millisecond)
+			_ = tx.Rollback(e.ctx)
+			close(done)
+		}()
+		err = fn()
+		<-done
+		return err
+	}
+	few := collections.Query{Filter: map[string]any{"weight": map[string]any{"gte": 57}}}
+	all := collections.Query{Filter: map[string]any{"price": map[string]any{"gte": 0}}}
+	for i, want := range []string{"", "", "weight"} {
+		q := few
+		if i == 0 {
+			q = all // not counted: an index on price would not have helped
+		}
+		err := blocked(func() error { _, err := e.store.Query(e.ctx, lead, c.ID, q); return err })
+		var te *collections.TimeoutError
+		if !errors.As(err, &te) || !errors.Is(err, collections.ErrInvalid) || !strings.Contains(err.Error(), "took longer than 200ms") {
+			t.Fatalf("query %d: %v", i, err)
+		}
+		if (want == "") != (te.Hint == nil) || (te.Hint != nil && (te.Hint.Field != want || te.Hint.SlowQueries != 2)) {
+			t.Fatalf("query %d: hint %+v, want one on %q", i, te.Hint, want)
+		}
+	}
+	sugg, err := e.store.IndexSuggestions(e.ctx, lead, c.ID)
+	if err != nil || len(sugg) != 1 || sugg[0].Field != "weight" {
+		t.Fatalf("suggestions after the stopped queries: %+v %v", sugg, err)
 	}
 }
 

@@ -55,9 +55,10 @@ type Options struct {
 	// of the pool (an installation with one account).
 	OwnerURL string
 	// SlowQuery, HintRecords and HintQueries decide when a hint says that an index would pay off: a
-	// query slower than SlowQuery that compares or sorts a field without an index is counted, and the
-	// hint comes once the collection holds HintRecords records and HintQueries such queries were counted
-	// in 14 days. Defaults 1s, 10000 and 5.
+	// query slower than SlowQuery (or one that hit QueryTimeout) that sorts by a field without an index,
+	// or picks out few records by one (indexes.go, selective), is counted, and the hint comes once the
+	// collection holds HintRecords records and HintQueries such queries were counted in 14 days.
+	// Defaults 1s, 10000 and 5.
 	SlowQuery   time.Duration
 	HintRecords int
 	HintQueries int

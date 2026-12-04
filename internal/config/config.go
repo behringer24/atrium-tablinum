@@ -289,7 +289,8 @@ type Collections struct {
 	// no hints); MaxFieldIndexesTotal those of all collections together (0 = no limit).
 	MaxFieldIndexes      int `yaml:"max_field_indexes"`
 	MaxFieldIndexesTotal int `yaml:"max_field_indexes_total"`
-	// A query slower than SlowQuery that compares or sorts a field without an index is counted; once a
+	// A query slower than SlowQuery (or one that hit QueryTimeout) that sorts by a field without an
+	// index, or whose range comparison on one picks out at most one in ten records, is counted; once a
 	// collection holds IndexHintMinRecords records and IndexHintMinQueries such queries of one field
 	// were counted in 14 days, its admins get the hint that an index on the field would pay off.
 	SlowQuery           time.Duration `yaml:"slow_query"`

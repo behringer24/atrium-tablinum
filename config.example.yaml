@@ -203,7 +203,9 @@ collections:
   # (0 = admins cannot set any, and no hints) and for the whole instance (0 = no limit).
   max_field_indexes: 5
   max_field_indexes_total: 100
-  # Hints: a query slower than slow_query that compares or sorts a field without an index is counted.
+  # Hints: a query slower than slow_query (or one that hit query_timeout) is counted for a field
+  # without an index when it sorts by the field or its range comparison on the field picks out at most
+  # one in ten records; a query that reads most records anyway, such as a sum over all of them, is not.
   # Once a collection holds index_hint_min_records records and one field had index_hint_min_queries
   # such queries in 14 days, its admins are told that an index on the field would pay off.
   slow_query: 1s
