@@ -127,7 +127,7 @@ The assistant answers with a link that works for **ten minutes and only once**. 
 
 - **What is in it:** every entry of the space in every state: approved, draft, returned and archived, each with its title, type, tags, state, author, responsible person, review date and version in a header. The `status` field says whether the entry was approved (`stable`), still a draft (`draft`) or archived (`deprecated`); the exact state is under `atrium`.
 - **Collections:** the collections of the space that you administer go along, archived ones included, each in a folder `collections/<name>/` with its records as a JSON file (exact values, with the ID of every record), `schema.json` and `manifest.json`; the `index.md` of the space lists them. A collection with members of its own where you are not admin (Pro) stays out. For a spreadsheet, export a collection on its own as CSV (see [Exporting records](#exporting-records)).
-- **Relations:** the relations that start in the space (at its entries, or at the collections that go along and their records) are listed in `relations.json` of the space, with the type and both ends by kind and ID, as far as you may read both ends. A relation to a personal space is never part of a team export.
+- **Relations:** the relations that start in the space (at its entries, or at the collections that go along and their records) are listed in `relations.json` of the space, with the type and both ends by kind and ID, as far as you may read both ends. A relation with an end in a personal space is never part of a team export.
 - **What is not:** the history of earlier versions, handoffs and skills (export a skill with its own ZIP, see [Skills](../skills.md)), and personal spaces. Nobody can export someone else's personal space.
 - **Who may:** admins of the space and instance admins. Curators, authors and readers cannot, and the assistant does not tell them whether the space exists.
 - **Trace:** every export is in the audit log with the space, the number of entries and, if collections went along, their number and the number of records, never the content; each collection also has its own entry `collection_export`.
@@ -299,7 +299,7 @@ Collections often hold personal data, contact persons for example. The rules for
 
 Records, collections and entries can be linked with **relations**, so that an assistant answers *"What belongs to the partner P-10042?"* exactly: its contacts, its contracts, the entries that describe it ([Relations](../relations.md)). Plan them with the collections: a collection *contacts* whose records are `contact_of` a partner keeps each fact once, instead of a column with names that nobody keeps up to date.
 
-- **Who links:** a relation starts at its source and needs the right to change it. Records are linked by those who write the collection, entries by their authors and the curators of the space, collections by their admins. **In a space with mandatory approval only you and the other admins link entries**, because a relation has no draft; for records the setting `admins_only` of the collection decides, as for writing them. The target only needs to be readable for the person who links, also in another team space.
+- **Who links:** a relation starts at its source and needs the right to change it. Records are linked by those who write the collection, entries by their authors and the curators of the space, collections by their admins. **In a space with mandatory approval only the curators and admins link entries**, authors do not, because a relation has no draft; for records the setting `admins_only` of the collection decides, as for writing them. The target only needs to be readable for the person who links, also in another team space.
 - **Who sees:** only people who may read both ends. A link from your space to a confidential collection elsewhere shows nothing of it to your members.
 - **Removing:** whoever may link at one of the two ends may remove a relation, so you can remove wrong links that others set to your records and entries.
 - **Lifecycle:** deleting a record, an entry or a collection removes its relations; archiving hides them until it is restored; a schema change keeps them.
@@ -445,6 +445,6 @@ Ask an instance admin when you need to:
 
 **Why can authors not write in my new collection?** In a space where approval is mandatory, a new collection is written by admins only. Open it to authors with `admins_only=false` if that is what you want.
 
-**Why may the authors of my space not link entries?** In a space with mandatory approval only admins link entries, because a relation takes effect at once and has no draft to review. Authors still link the records of collections they may write.
+**Why may the authors of my space not link entries?** In a space with mandatory approval only curators and admins link entries, because a relation takes effect at once and has no draft to review; they are the ones who approve. Authors still link the records of collections they may write.
 
 **Do relations of my space go into the export?** Yes. `relations.json` in the folder of the space lists the relations that start there, as far as you may read both ends.

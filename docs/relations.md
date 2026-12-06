@@ -39,11 +39,11 @@ A relation with an end the user cannot see is not listed, not counted and not na
 
 | Source | Who links it |
 |---|---|
-| Entry | curators of its space, and its author with at least the author role (the right to change it); in a team space with mandatory approval only its admins |
+| Entry | curators of its space, and its author with at least the author role (the right to change it); in a team space with mandatory approval only its curators and admins |
 | Record | whoever may write records of its collection (authors, or only admins where the collection says so; in spaces with mandatory approval that is the default) |
 | Collection | its admins |
 
-- **A personal space is linked only within itself.** When one end lies in a personal space, the other must lie in the same one. Nothing personal is ever linked to team content, in either direction.
+- **Personal spaces:** a relation may start in the user's personal space and point to team content they can read, for example their own note that describes a customer record. Only the owner sees it, because only they read both ends; colleagues never learn that it exists. A relation never points into a personal space from outside: when the target lies in a personal space, the source must lie in the same one. For the undirected `related_to`, name the personal end as the source.
 - **Removing a relation** needs the right to link at one of its two ends, so that the people responsible for a record can remove a wrong link to it that someone else set. Like every action on a relation, it needs both ends to be visible.
 - **Instance admins** are admins of every team space (unless the edition switches the content access of instance admins off) and link there like other admins. They never see a personal space.
 
@@ -73,7 +73,7 @@ A typical use: *"Prepare me for the meeting with Alpha GmbH."* The assistant fin
 
 ## Export
 
-`export_knowledge` writes `relations.json` into the folder of every exported space in which relations start: those from its entries, and from the collections it takes along (the ones the user manages) and their records. A relation is part of it only when the user sees both ends; a relation to a personal space is part only of the export of that personal space. The file names the ends by kind and ID (and the slug of the collection for records and collections), never by title:
+`export_knowledge` writes `relations.json` into the folder of every exported space in which relations start: those from its entries, and from the collections it takes along (the ones the user manages) and their records. A relation is part of it only when the user sees both ends; a relation with an end in a personal space is part only of the export of that personal space. The file names the ends by kind and ID (and the slug of the collection for records and collections), never by title:
 
 ```json
 {

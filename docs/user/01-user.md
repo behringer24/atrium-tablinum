@@ -149,7 +149,7 @@ A search finds what is similar; it cannot tell you exactly which contacts and co
 - The types are the same everywhere: `belongs_to`, `contact_of`, `contract_of`, `describes`, `evidence_for` and `related_to`.
 - **You see a relation only when you may read both of its ends.** A link to a space you cannot read, to a draft you may not see, to an archived entry or to somebody's personal space simply does not show; nothing tells you that it exists. A colleague with other rights may see more.
 - A relation is a statement by a colleague, not proof. Before you rely on it, let the assistant read both ends; the answer should name what is linked and never invent links that are not there.
-- In your personal space you can link your own entries and records with each other (*"Link my note on Alpha to my note on the visit, type related_to."*, `manage_relations`). Things in your personal space are never linked to team content. Who links what in team spaces is in the [author guide](02-author.md#linking-entries-and-records).
+- In your personal space you can link your own entries and records with each other (*"Link my note on Alpha to my note on the visit, type related_to."*, `manage_relations`), and from them to team content you can read (*"Mark my note on Alpha as describing the partner P-10042."*). Only you see such a link; your colleagues never learn that it exists. Team content never points into your personal space. Who links what in team spaces is in the [author guide](02-author.md#linking-entries-and-records).
 
 ## Your personal space
 
@@ -296,6 +296,8 @@ You can create your own private skills. Say *"File this as a skill called weekly
 **What is a relation, and can I trust it?** A link that a colleague set between two things, with a type such as *contact of* or *describes*. It is exact (no search guesses it), but it is only as good as the person who set it: let the assistant read both ends before you rely on it, and tell the people responsible for the record if a link is wrong.
 
 **Why does my colleague see more relations than I do?** You only see relations whose two ends you may both read. If one end lies in a space you have no role in, or is a draft you may not see, the relation does not show for you.
+
+**Can colleagues see that my personal note is linked to a team record?** No. Only you read both ends, so only you see the link; for everybody else it is not listed, not counted and not exported. A link the other way, from team content into your personal space, cannot be set.
 
 **Can I export a collection?** If you are an admin of it, yes: *"Export the collection partners as CSV."* (`export_objects`) gives you a link to the file, see the [space admin guide](04-space-admin.md#exporting-records). Your own collections in your personal space you can always export. Otherwise ask the assistant to list the records you need, or ask an admin of the collection.
 

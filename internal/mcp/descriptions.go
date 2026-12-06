@@ -372,8 +372,9 @@ var defaultDescriptions = map[string]string{
 		`Types: belongs_to (part or member of), contact_of (person to talk to about), contract_of (contract or agreement about), ` +
 		`describes (explains or assesses), evidence_for (supports a statement or decision), related_to (belong together, no direction). ` +
 		`A relation starts at the source: adding needs the right to change the source (an entry: curators or its author, in a space with ` +
-		`mandatory approval only admins; a record: who writes records of its collection; a collection: its admins) and to read the target; ` +
-		`a personal space is linked only within itself. Adding one that exists changes nothing. remove takes ids from list_relations or the same ` +
+		`mandatory approval only curators and admins; a record: who writes records of its collection; a collection: its admins) and to read ` +
+		`the target; a relation may start in the user's personal space and point to team content (only the user sees it), never into a ` +
+		`personal space from outside. Adding one that exists changes nothing. remove takes ids from list_relations or the same ` +
 		`ends and type, and needs the right to change one of the two ends. Call ONLY when the user asks to link or unlink things, ` +
 		`or agrees to your proposal; say which relations you set.`,
 }
