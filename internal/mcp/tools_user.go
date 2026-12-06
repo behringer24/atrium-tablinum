@@ -569,7 +569,8 @@ type updateIn struct {
 	// ExpectedVersion makes the update safe against a concurrent change.
 	ExpectedVersion *int      `json:"expected_version,omitempty" jsonschema:"The version of the entry you loaded (the version field of get_knowledge). If somebody changed the entry since, nothing is saved and the answer names the current version: load it again, merge and retry. Always pass it."`
 	Title           *string   `json:"title,omitempty" jsonschema:"New title"`
-	Content         *string   `json:"content,omitempty" jsonschema:"Complete new content (Markdown)"`
+	Content         *string   `json:"content,omitempty" jsonschema:"Complete new content (Markdown). To change parts of a long entry, pass edits instead"`
+	Edits           []editIn  `json:"edits,omitempty" jsonschema:"Changes to the content as exact replacements, applied in order, instead of the complete content (not together with content; needs expected_version). Each old_text must occur exactly once in the content as it stands when that edit is applied; if one does not, nothing is saved. At most 100"`
 	Tags            *[]string `json:"tags,omitempty" jsonschema:"New complete tag list"`
 	Type            *string   `json:"type,omitempty" jsonschema:"New knowledge type: rule (binding; curators and admins of the space only), documentation, recommendation or experience"`
 	Owner           *string   `json:"owner,omitempty" jsonschema:"E-mail of the new responsible person (team spaces; must be able to read the space); an empty string removes the responsible person"`
@@ -578,15 +579,24 @@ type updateIn struct {
 	Origins   *[]originIO `json:"origins,omitempty" jsonschema:"The complete new list of references to the originals (replaces the old list; an empty list removes all). Atrium stores only the references"`
 }
 
+// editIn is one replacement in the content of an entry.
+type editIn struct {
+	OldText string `json:"old_text" jsonschema:"The exact text to replace, copied from the current content with its spaces and line breaks; include enough around it that it occurs only once"`
+	NewText string `json:"new_text" jsonschema:"The text to put in its place; empty deletes old_text"`
+}
+
 func (s *Server) updateKnowledge(ctx context.Context, c *call, in updateIn) (docInfo, error) {
 	id, err := parseID(in.ID)
 	if err != nil {
 		return docInfo{}, err
 	}
-	if in.Title == nil && in.Content == nil && in.Tags == nil && in.Type == nil && in.Owner == nil && in.ReviewDue == nil && in.Origins == nil {
+	if in.Title == nil && in.Content == nil && len(in.Edits) == 0 && in.Tags == nil && in.Type == nil && in.Owner == nil && in.ReviewDue == nil && in.Origins == nil {
 		return docInfo{}, userErr("Nothing to change was passed.")
 	}
 	p := docs.UpdateParams{ID: id, Title: in.Title, Content: in.Content, Tags: in.Tags, ExpectedVersion: in.ExpectedVersion}
+	for _, e := range in.Edits {
+		p.Edits = append(p.Edits, docs.Edit{Old: e.OldText, New: e.NewText})
+	}
 	if in.Type != nil {
 		t, err := parseType(*in.Type)
 		if err != nil {

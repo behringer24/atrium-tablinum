@@ -159,7 +159,7 @@ Every user has a personal space for private, work-related notes: drafts, checkli
 |---|---|
 | *"Save this in my Atrium space."* | `store_knowledge` into your personal space |
 | *"Show my latest notes."* | `list_knowledge` (without a space it lists your personal space) |
-| *"Update my note about X with this."* | `get_knowledge` then `update_knowledge` |
+| *"Update my note about X with this."* | `get_knowledge` then `update_knowledge` (in a long note only the changed passages, `edits`) |
 | *"Archive that note."* | `archive_knowledge` (restorable) |
 | *"Delete that note for good."* | `delete_knowledge` (cannot be undone) |
 

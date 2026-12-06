@@ -215,6 +215,57 @@ type UpdateParams struct {
 	ClearReviewDue bool
 	// Origins replaces the references to the originals; nil leaves them, an empty list removes them.
 	Origins *[]Origin
+	// Edits change the content by exact replacements instead of passing all of it (see ApplyEdits).
+	// They exclude Content and need ExpectedVersion, so that they land in the text the caller read.
+	Edits []Edit
+}
+
+// Edit replaces one exact piece of the content of an entry; an empty New deletes it.
+type Edit struct{ Old, New string }
+
+// MaxEdits is the number of replacements one update may carry.
+const MaxEdits = 100
+
+// ApplyEdits applies the edits in order. Each old text must occur exactly once in the content as it
+// stands when its edit is applied, so that no edit lands in a place the caller did not mean; if one
+// does not, nothing is applied.
+func ApplyEdits(content string, edits []Edit) (string, error) {
+	if len(edits) > MaxEdits {
+		return "", fmt.Errorf("%w: at most %d edits per call, not %d; send the rest in a further call, or the complete content",
+			ingest.ErrInvalid, MaxEdits, len(edits))
+	}
+	for i, e := range edits {
+		if e.Old == "" {
+			return "", fmt.Errorf("%w: edit %d has no old text. Nothing was saved", ingest.ErrInvalid, i+1)
+		}
+		switch n := occurrences(content, e.Old); n {
+		case 1:
+			content = strings.Replace(content, e.Old, e.New, 1)
+		case 0:
+			return "", fmt.Errorf("%w: edit %d: the old text does not occur in the entry (as it stands after the edits before it). "+
+				"Nothing was saved. Copy the old text exactly from the current content (get_knowledge), with its spaces and line breaks",
+				ingest.ErrInvalid, i+1)
+		default:
+			return "", fmt.Errorf("%w: edit %d: the old text occurs %d times in the entry. Nothing was saved. "+
+				"Include more of the surrounding text so that it occurs exactly once", ingest.ErrInvalid, i+1, n)
+		}
+	}
+	return content, nil
+}
+
+// occurrences counts where sub starts in s, overlapping ones included: "aa" occurs twice in "aaa",
+// and replacing it there would be ambiguous.
+func occurrences(s, sub string) int {
+	n := 0
+	for i := strings.Index(s, sub); i >= 0; {
+		n++
+		next := strings.Index(s[i+1:], sub)
+		if next < 0 {
+			break
+		}
+		i += 1 + next
+	}
+	return n
 }
 
 // VersionConflict is the error of an update that started from an outdated version. It matches
@@ -232,7 +283,7 @@ func (e *VersionConflict) Is(target error) bool { return target == ErrConflict }
 // metaOnly reports whether p changes only the responsible person, the review date or the origins:
 // none of them says anything new about the content, so no version is written and the entry is not re-indexed.
 func (p UpdateParams) metaOnly() bool {
-	return p.Title == nil && p.Content == nil && p.Tags == nil && p.Type == nil
+	return p.Title == nil && p.Content == nil && p.Tags == nil && p.Type == nil && len(p.Edits) == 0
 }
 
 // canEdit: own entries need author, foreign entries need curator.
@@ -280,6 +331,15 @@ func (s *Store) Update(ctx context.Context, a Actor, p UpdateParams) (Document, 
 	if cur.Type == TypeRule && sp.Type == "team" && role < authz.Curator {
 		return Document{}, ErrRule
 	}
+	if len(p.Edits) > 0 {
+		switch {
+		case p.Content != nil:
+			return Document{}, fmt.Errorf("%w: pass either the complete content or edits, not both", ingest.ErrInvalid)
+		case p.ExpectedVersion == nil:
+			return Document{}, fmt.Errorf("%w: edits need expected_version, the version of the entry you loaded, "+
+				"so that they change the text you read", ingest.ErrInvalid)
+		}
+	}
 	if p.ExpectedVersion != nil && *p.ExpectedVersion != cur.Version {
 		return Document{}, &VersionConflict{Expected: *p.ExpectedVersion, Current: cur.Version}
 	}
@@ -290,6 +350,11 @@ func (s *Store) Update(ctx context.Context, a Actor, p UpdateParams) (Document, 
 	}
 	if p.Content != nil {
 		content = *p.Content
+	}
+	if len(p.Edits) > 0 {
+		if content, err = ApplyEdits(cur.Content, p.Edits); err != nil {
+			return Document{}, err
+		}
 	}
 	if p.Tags != nil {
 		tags = *p.Tags
@@ -375,6 +440,9 @@ func (s *Store) Update(ctx context.Context, a Actor, p UpdateParams) (Document, 
 	details := map[string]any{"version": version}
 	if typ != cur.Type {
 		details["type"] = typ
+	}
+	if len(p.Edits) > 0 {
+		details["edits"] = len(p.Edits)
 	}
 	if err := record(ctx, tx, a, "update", sp, p.ID, details); err != nil {
 		return Document{}, err
