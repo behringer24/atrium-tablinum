@@ -123,6 +123,7 @@ var defaultDescriptions = map[string]string{
 	"export_knowledge": `Prepares a download of knowledge as a ZIP of Markdown files and returns a link that works for ten minutes and once. ` +
 		`Call ONLY when the user explicitly asks to export or take out knowledge. ` +
 		`space names one space the user administers or "my personal space"; without it all team spaces the user administers are exported. ` +
+		`The collections of a space that the user administers go along, each with its records as JSON, its schema and a manifest. ` +
 		`Give the link to the user, who opens it in a browser. Do not open it yourself, and show it to nobody else: it is a credential.`,
 
 	"whats_new": `Shows what is new in the team spaces of the "{{.ProductName}}" knowledge store that the user can read, since a date ` +

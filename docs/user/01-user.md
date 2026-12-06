@@ -83,7 +83,7 @@ What you get:
 
 To read a whole entry, the assistant uses `get_knowledge` with the entry's ID from the search. To browse a space, it uses `list_knowledge` ("Show the newest entries in Engineering", optionally by tag).
 
-To take your notes with you, ask *"Export my personal space."* (`export_knowledge`). The assistant gives you a link that works for ten minutes and once; open it in your browser and you get a ZIP file with one Markdown file per entry. Only your own notes are in it, and only you can get them. Space admins can export their spaces the same way (see the [space admin guide](04-space-admin.md)).
+To take your notes with you, ask *"Export my personal space."* (`export_knowledge`). The assistant gives you a link that works for ten minutes and once; open it in your browser and you get a ZIP file with one Markdown file per entry, and the records of your own collections as JSON files. Only your own notes are in it, and only you can get them. Space admins can export their spaces the same way (see the [space admin guide](04-space-admin.md)).
 
 To catch up, ask *"What is new in Atrium?"* or *"What changed in Support since Monday?"* (`whats_new`). You get the entries of your team spaces that were published (`new`) or changed (`updated`) since then, by default in the last 7 days, and the skills released in that time. Only what you may read appears; drafts, archived entries and personal spaces never do (what colleagues sent to you is the one exception: `sent_to_you` counts it, where sending is enabled).
 

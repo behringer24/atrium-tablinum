@@ -120,14 +120,15 @@ Deleting skills for good is for instance admins, because skills are instructions
 
 ## Taking a space's knowledge out
 
-As admin of a space you can export everything in it as Markdown files, for a copy of your own, a migration or an archive. Ask: *"Export the Support space."* (`export_knowledge`). Without a space name, all team spaces you administer are exported together.
+As admin of a space you can export everything in it as Markdown files (and its collections as JSON files), for a copy of your own, a migration or an archive. Ask: *"Export the Support space."* (`export_knowledge`). Without a space name, all team spaces you administer are exported together.
 
 The assistant answers with a link that works for **ten minutes and only once**. You open it in your browser; there is nothing to install. The ZIP file holds a folder per space, one Markdown file per entry and an `index.md` that lists them. It follows the [Open Knowledge Format](https://github.com/GoogleCloudPlatform/open-knowledge-format) (OKF, version 0.2), so tools that read that format can use it; what only Atrium knows is under the key `atrium` in each header, including the references to the originals (`origins`) of an entry.
 
 - **What is in it:** every entry of the space in every state: approved, draft, returned and archived, each with its title, type, tags, state, author, responsible person, review date and version in a header. The `status` field says whether the entry was approved (`stable`), still a draft (`draft`) or archived (`deprecated`); the exact state is under `atrium`.
-- **What is not:** the history of earlier versions, handoffs and skills (export a skill with its own ZIP, see [Skills](../skills.md)), collections (export each with `export_objects`, see [Exporting records](#exporting-records)), and personal spaces. Nobody can export someone else's personal space.
+- **Collections:** the collections of the space that you administer go along, archived ones included, each in a folder `collections/<name>/` with its records as a JSON file (exact values, with the ID of every record), `schema.json` and `manifest.json`; the `index.md` of the space lists them. A collection with members of its own where you are not admin (Pro) stays out. For a spreadsheet, export a collection on its own as CSV (see [Exporting records](#exporting-records)).
+- **What is not:** the history of earlier versions, handoffs and skills (export a skill with its own ZIP, see [Skills](../skills.md)), and personal spaces. Nobody can export someone else's personal space.
 - **Who may:** admins of the space and instance admins. Curators, authors and readers cannot, and the assistant does not tell them whether the space exists.
-- **Trace:** every export is in the audit log with the space and the number of entries, never the content.
+- **Trace:** every export is in the audit log with the space, the number of entries and, if collections went along, their number and the number of records, never the content; each collection also has its own entry `collection_export`.
 - **Treat the file like the space itself.** It contains drafts and archived entries that not every reader of the space could see. Keep it where only the right people can open it.
 
 ## Collections
@@ -274,6 +275,7 @@ You can take the records of a collection out as a file, for a spreadsheet, anoth
 - **A file you can import again:** a CSV of a collection imports into a collection with the same fields (see [the author guide](02-author.md#importing-a-csv-file)).
 - **One state:** the file shows the collection as it was when the download began, even if colleagues write meanwhile.
 - **Who may:** admins of the collection (and instance admins in team spaces); in your personal space you. Readers and authors cannot; they can still ask questions and get lists in the chat.
+- **With the space:** the export of the whole space (see [Taking a space's knowledge out](#taking-a-spaces-knowledge-out)) takes every collection you administer along, as JSON with the schema.
 - **Trace:** every download is in the audit log with the number of records, never values. Treat the file like the collection: keep it where only the right people can open it.
 
 ### Archiving and deleting a collection
@@ -416,7 +418,7 @@ Ask an instance admin when you need to:
 
 **Can a schema change lose data?** No. Values that cannot be converted and removed fields go to extra with the reason, a migration needs your confirmation after a dry run, and the last one can be undone for 14 days while no record changed.
 
-**Can I export a collection?** Yes, as its admin: *"Export the collection partners as CSV."* You get a ten-minute, single-use link to a CSV, JSON or ZIP file with all records or those you choose. See [Exporting records](#exporting-records).
+**Can I export a collection?** Yes, as its admin: *"Export the collection partners as CSV."* You get a ten-minute, single-use link to a CSV, JSON or ZIP file with all records or those you choose. The export of the whole space takes your collections along too, as JSON. See [Exporting records](#exporting-records).
 
 **Can I keep a collection in sync with our CRM?** Not yet. There is no synchronisation with a CRM or ERP: data comes in by hand, through the chat or from a file, and goes out as an export.
 
