@@ -34,6 +34,7 @@ Do not confuse the two admin roles. A **space admin** manages **one** space. An 
 | Mark a text field of a collection for IBANs | yes, once an instance admin switched IBAN fields on | yes, likewise |
 | Set and remove indexes on fields of a collection, to make slow queries fast (`manage_collection` with `index`) | yes, within the limits of the instance | yes |
 | Export the records of a collection as a CSV, JSON or ZIP file (`export_objects`) | yes | yes |
+| Link entries of the space (also in a space with approval) and the collections you administer (`manage_relations`) | yes | yes |
 | Delete skills (`delete_skill`) | no | yes |
 | Publish skills of risk class C | no | yes |
 | Create a space, change its name, description, approval requirement or default role | no | yes (`admin_create_space`, `admin_update_space`) |
@@ -120,14 +121,16 @@ Deleting skills for good is for instance admins, because skills are instructions
 
 ## Taking a space's knowledge out
 
-As admin of a space you can export everything in it as Markdown files, for a copy of your own, a migration or an archive. Ask: *"Export the Support space."* (`export_knowledge`). Without a space name, all team spaces you administer are exported together.
+As admin of a space you can export everything in it as Markdown files (and its collections as JSON files), for a copy of your own, a migration or an archive. Ask: *"Export the Support space."* (`export_knowledge`). Without a space name, all team spaces you administer are exported together.
 
 The assistant answers with a link that works for **ten minutes and only once**. You open it in your browser; there is nothing to install. The ZIP file holds a folder per space, one Markdown file per entry and an `index.md` that lists them. It follows the [Open Knowledge Format](https://github.com/GoogleCloudPlatform/open-knowledge-format) (OKF, version 0.2), so tools that read that format can use it; what only Atrium knows is under the key `atrium` in each header, including the references to the originals (`origins`) of an entry.
 
 - **What is in it:** every entry of the space in every state: approved, draft, returned and archived, each with its title, type, tags, state, author, responsible person, review date and version in a header. The `status` field says whether the entry was approved (`stable`), still a draft (`draft`) or archived (`deprecated`); the exact state is under `atrium`.
-- **What is not:** the history of earlier versions, handoffs and skills (export a skill with its own ZIP, see [Skills](../skills.md)), collections (export each with `export_objects`, see [Exporting records](#exporting-records)), and personal spaces. Nobody can export someone else's personal space.
+- **Collections:** the collections of the space that you administer go along, archived ones included, each in a folder `collections/<name>/` with its records as a JSON file (exact values, with the ID of every record), `schema.json` and `manifest.json`; the `index.md` of the space lists them. A collection with members of its own where you are not admin (Pro) stays out. For a spreadsheet, export a collection on its own as CSV (see [Exporting records](#exporting-records)).
+- **Relations:** the relations that start in the space (at its entries, or at the collections that go along and their records) are listed in `relations.json` of the space, with the type and both ends by kind and ID, as far as you may read both ends. A relation to a personal space is never part of a team export.
+- **What is not:** the history of earlier versions, handoffs and skills (export a skill with its own ZIP, see [Skills](../skills.md)), and personal spaces. Nobody can export someone else's personal space.
 - **Who may:** admins of the space and instance admins. Curators, authors and readers cannot, and the assistant does not tell them whether the space exists.
-- **Trace:** every export is in the audit log with the space and the number of entries, never the content.
+- **Trace:** every export is in the audit log with the space, the number of entries and, if collections went along, their number and the number of records, never the content; each collection also has its own entry `collection_export`.
 - **Treat the file like the space itself.** It contains drafts and archived entries that not every reader of the space could see. Keep it where only the right people can open it.
 
 ## Collections
@@ -274,6 +277,7 @@ You can take the records of a collection out as a file, for a spreadsheet, anoth
 - **A file you can import again:** a CSV of a collection imports into a collection with the same fields (see [the author guide](02-author.md#importing-a-csv-file)).
 - **One state:** the file shows the collection as it was when the download began, even if colleagues write meanwhile.
 - **Who may:** admins of the collection (and instance admins in team spaces); in your personal space you. Readers and authors cannot; they can still ask questions and get lists in the chat.
+- **With the space:** the export of the whole space (see [Taking a space's knowledge out](#taking-a-spaces-knowledge-out)) takes every collection you administer along, as JSON with the schema.
 - **Trace:** every download is in the audit log with the number of records, never values. Treat the file like the collection: keep it where only the right people can open it.
 
 ### Archiving and deleting a collection
@@ -290,6 +294,17 @@ Every value is checked like the text of an entry: passwords, keys, tokens, card 
 ### Personal data in collections
 
 Collections often hold personal data, contact persons for example. The rules for entries apply: what an assistant reads goes to the provider of that assistant, and a collection is no place for special categories of personal data without a decision of your organisation. A query sends only the fields it selects and an aggregate only the sums. The descriptions are indexed for the search, the records are not. The audit log records who wrote, imported, exported or changed the schema of which collection, with counts, never values. An export is a file in the hands of a person: it leaves Atrium's rights behind. To remove personal data on request, delete the record or set the field to nothing (`write_objects`).
+
+### Relations
+
+Records, collections and entries can be linked with **relations**, so that an assistant answers *"What belongs to the partner P-10042?"* exactly: its contacts, its contracts, the entries that describe it ([Relations](../relations.md)). Plan them with the collections: a collection *contacts* whose records are `contact_of` a partner keeps each fact once, instead of a column with names that nobody keeps up to date.
+
+- **Who links:** a relation starts at its source and needs the right to change it. Records are linked by those who write the collection, entries by their authors and the curators of the space, collections by their admins. **In a space with mandatory approval only you and the other admins link entries**, because a relation has no draft; for records the setting `admins_only` of the collection decides, as for writing them. The target only needs to be readable for the person who links, also in another team space.
+- **Who sees:** only people who may read both ends. A link from your space to a confidential collection elsewhere shows nothing of it to your members.
+- **Removing:** whoever may link at one of the two ends may remove a relation, so you can remove wrong links that others set to your records and entries.
+- **Lifecycle:** deleting a record, an entry or a collection removes its relations; archiving hides them until it is restored; a schema change keeps them.
+- **Limits:** at most 500 relations start from one entry, record or collection, and 100 are added per call.
+- Every change is in the audit log (`relation_add`, `relation_remove`) with the type and the kinds of the ends.
 
 ## Settings only instance admins change
 
@@ -416,7 +431,7 @@ Ask an instance admin when you need to:
 
 **Can a schema change lose data?** No. Values that cannot be converted and removed fields go to extra with the reason, a migration needs your confirmation after a dry run, and the last one can be undone for 14 days while no record changed.
 
-**Can I export a collection?** Yes, as its admin: *"Export the collection partners as CSV."* You get a ten-minute, single-use link to a CSV, JSON or ZIP file with all records or those you choose. See [Exporting records](#exporting-records).
+**Can I export a collection?** Yes, as its admin: *"Export the collection partners as CSV."* You get a ten-minute, single-use link to a CSV, JSON or ZIP file with all records or those you choose. The export of the whole space takes your collections along too, as JSON. See [Exporting records](#exporting-records).
 
 **Can I keep a collection in sync with our CRM?** Not yet. There is no synchronisation with a CRM or ERP: data comes in by hand, through the chat or from a file, and goes out as an export.
 
@@ -429,3 +444,7 @@ Ask an instance admin when you need to:
 **Why did I not get a hint for my small collection?** Below 10,000 records (the default) a query is fast enough without an index, so Atrium does not suggest one. You can still set one.
 
 **Why can authors not write in my new collection?** In a space where approval is mandatory, a new collection is written by admins only. Open it to authors with `admins_only=false` if that is what you want.
+
+**Why may the authors of my space not link entries?** In a space with mandatory approval only admins link entries, because a relation takes effect at once and has no draft to review. Authors still link the records of collections they may write.
+
+**Do relations of my space go into the export?** Yes. `relations.json` in the folder of the space lists the relations that start there, as far as you may read both ends.

@@ -38,6 +38,7 @@ import (
 	"github.com/behringer24/atrium-tablinum/internal/product"
 	"github.com/behringer24/atrium-tablinum/internal/quota"
 	"github.com/behringer24/atrium-tablinum/internal/reembed"
+	"github.com/behringer24/atrium-tablinum/internal/relations"
 	"github.com/behringer24/atrium-tablinum/internal/search"
 	"github.com/behringer24/atrium-tablinum/internal/share"
 	"github.com/behringer24/atrium-tablinum/internal/skills"
@@ -229,6 +230,7 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 		MaxFieldIndexes: cl.MaxFieldIndexes, MaxFieldIndexesTotal: cl.MaxFieldIndexesTotal, OwnerURL: ownerURL,
 		SlowQuery: cl.SlowQuery, HintRecords: cl.IndexHintMinRecords, HintQueries: cl.IndexHintMinQueries,
 	})
+	relationStore := relations.New(pool, spaceStore, collectionStore)
 	searchSvc, err := search.New(pool, emb, search.Config{
 		FTSLanguages: cfg.Search.FTSLanguages, CandidatesPerMethod: cfg.Search.CandidatesPerMethod, RRFK: cfg.Search.RRFK,
 		DefaultLimit: cfg.Search.DefaultLimit, MaxLimit: cfg.Search.MaxLimit, HNSWEfSearch: cfg.Search.HNSWEfSearch,
@@ -360,7 +362,7 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 	}})
 	mcpSrv := mcpserver.New(
 		mcpserver.Deps{
-			Users: userStore, Spaces: spaceStore, Docs: docStore, Skills: skillStore, Collections: collectionStore, Quota: quotaStore, Edition: ed, Search: searchSvc, Checker: checker,
+			Users: userStore, Spaces: spaceStore, Docs: docStore, Skills: skillStore, Collections: collectionStore, Relations: relationStore, Quota: quotaStore, Edition: ed, Search: searchSvc, Checker: checker,
 			Pool: pool, Jobs: runner, Reembed: reembedder, EmbeddingModel: cfg.Embedding.Model, EmbeddingDimensions: cfg.Embedding.Dimensions,
 			SupportConfig: cfg.SupportSummary(),
 			Health:        healthChecks, Notify: notifier,

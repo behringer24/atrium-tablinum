@@ -39,6 +39,7 @@ func (s *Server) registerUserTools(ms *mcp.Server) {
 	addTool(s, ms, "handoff_load", "Load handoff", tierUser, false, s.handoffLoad)
 	s.registerSkillTools(ms)
 	s.registerCollectionTools(ms)
+	s.registerRelationTools(ms)
 	s.registerShareTools(ms)
 	s.registerEditionTools(ms, tierUser, true)
 }

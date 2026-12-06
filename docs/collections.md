@@ -10,6 +10,7 @@ A collection is not a CRM, an ERP or an SQL console. It is the structured part o
 - A **record** (object) is one entry of a collection, with a stable ID, a revision that counts its changes, and its values.
 - Every record keeps its values in two parts. **data** always matches the current schema: the queries work on it. **extra** keeps what did not fit, with the original value and the reason (an unknown column of an import, a value that could not be read as a number). Nothing is lost and nothing is converted silently; a value moves from extra to data as soon as it fits.
 - The description of a collection and of its fields is a document of its own that **search_knowledge** finds. The records themselves are not part of the search: a search finds the collection, the queries answer from its records.
+- Records, collections and entries can be linked with **relations** (the contacts and contracts of a customer, the entries that describe a record), read from both ends with `list_relations`: see [Relations](relations.md).
 
 ## Rights
 
@@ -134,6 +135,7 @@ Nothing reaches the records before the commit, and the commit checks the rights 
 - `include_extra=true` adds the values kept in extra (CSV: one column `extra` with a JSON object), `include_ids=true` the ID, revision and time of the last change of every record.
 - **One state:** the records are read in one snapshot of the database, together with the schema, so the file shows the collection as it was when the download began, even while others write. A download runs at most 30 minutes (`collections.export_timeout`); exports of entries and of records share two slots; a third download is turned away with a request to try again shortly. If the download breaks off, the browser reports it as failed: an incomplete file never looks complete (a JSON file lacks its closing bracket, a ZIP does not open).
 - **Audit:** every download is recorded (`collection_export`) with the collection (its slug, like the other `collection_*` actions), the number of records and fields, the format, whether it was a ZIP and whether a filter was used, never values; in a personal space without details.
+- **In the export of a space:** `export_knowledge` takes along the collections of every space it exports that the user manages (as admin of the collection, in a personal space its owner), archived ones included: in the folder `collections/<slug>/` of the space the records as JSON with ID, revision and time of the last change and the values kept in extra, `schema.json` and `manifest.json`, the same bundle as `export_objects` with `zip=true`, `format=json`, `include_ids=true` and `include_extra=true`. A collection the user does not manage (in the Pro edition one with members of its own) stays out without a trace. The index of the space lists the collections with their number of records. Each collection is read in its own snapshot, and every one is audited as `collection_export` with `via: knowledge_export`; the entry `knowledge_export` of the space counts the collections and records. The relations that start in the space or its exported collections go along in `relations.json` ([Relations](relations.md#export)).
 - **Mistakes in the arguments** (an unknown separator, a field that is not in the schema, `separator`, `decimal_comma` or `raw` with `format=json`) are answered as `invalid input` with what is wrong, and no link is made.
 
 ## Schema changes
@@ -224,9 +226,8 @@ Collections often hold personal data (contact persons, for example). The rules f
 
 ## Not part of this version
 
-- Relations between records and entries, and joins between collections.
+- Joins between collections, and queries along several relations ([Relations](relations.md) go one step).
 - Rights per field or per record; the IBAN field is a check of values, not a right.
 - Synchronisation with a CRM or ERP: data is entered by hand, through the chat or a file.
-- Collections inside the export of a space: `export_knowledge` exports entries, `export_objects` one collection at a time.
 - An embedding of record texts for a semantic search over records.
 - Moving a collection to another space.

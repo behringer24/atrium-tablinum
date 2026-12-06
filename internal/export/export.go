@@ -7,12 +7,23 @@
 // version. Everything else Atrium knows about the entry is kept under the key atrium, so that
 // nothing is lost; the format allows additional keys. The rights are not decided here: the caller passes
 // an actor, and docs.Store.ExportSpace lets only admins of a space through.
+//
+// The collections of a space go along in the folder collections/ of the space, one folder per collection
+// with its records as JSON (every value exactly, with id, revision and time of the last change, and the
+// values kept in extra), schema.json and manifest.json, the same bundle export_objects writes with
+// zip=true. Only the collections the actor manages are taken along (collections.Store.ManagedIn): an
+// export takes out all records at once, which is the right of the admins of a collection.
+//
+// The relations that start in a space (from its entries, or from the collections taken along and their
+// records) go along in relations.json of the space, as far as the actor sees both ends; ends are named by
+// kind and id only (relations.Store.ForExport).
 package export
 
 import (
 	"archive/zip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -20,26 +31,36 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/behringer24/atrium-tablinum/internal/collections"
 	"github.com/behringer24/atrium-tablinum/internal/docs"
+	"github.com/behringer24/atrium-tablinum/internal/relations"
 	"github.com/behringer24/atrium-tablinum/internal/spaces"
 )
 
-// SpaceCount is the number of entries written for one space.
+// SpaceCount is the number of entries, collections, records and relations written for one space.
 type SpaceCount struct {
-	Space   spaces.Space
-	Entries int
+	Space       spaces.Space
+	Entries     int
+	Collections int
+	Records     int
+	Relations   int
 }
 
 // Result tells what an export contained.
 type Result struct {
-	Spaces  []SpaceCount
-	Entries int
+	Spaces      []SpaceCount
+	Entries     int
+	Collections int
+	Records     int
+	Relations   int
 }
 
 // Write streams the given spaces to w as a ZIP archive. Whether the actor may export a space
-// is checked per space by the document store. If an error occurs part-way, the archive is left
-// without its end record and so does not open: a partial export must never look complete.
-func Write(ctx context.Context, w io.Writer, store *docs.Store, a docs.Actor, list []spaces.Space, now time.Time) (Result, error) {
+// is checked per space by the document store, whether they may export a collection by the
+// collection store; cols may be nil (then no collections are written), rels too (then no relations). If an
+// error occurs part-way, the archive is left without its end record and so does not open: a partial export
+// must never look complete.
+func Write(ctx context.Context, w io.Writer, store *docs.Store, cols *collections.Store, rels *relations.Store, a docs.Actor, list []spaces.Space, now time.Time) (Result, error) {
 	zw := zip.NewWriter(w)
 	var res Result
 	for _, sp := range list {
@@ -63,16 +84,88 @@ func Write(ctx context.Context, w io.Writer, store *docs.Store, a docs.Actor, li
 		if err != nil {
 			return res, err
 		}
-		if err := writeFile(zw, sp.Slug+"/index.md", now, spaceIndex(sp, lines)); err != nil {
+		sc := SpaceCount{Space: sp, Entries: count}
+		colLines, colIDs, err := writeCollections(ctx, zw, cols, a, sp, &sc, now)
+		if err != nil {
 			return res, err
 		}
-		res.Spaces = append(res.Spaces, SpaceCount{Space: sp, Entries: count})
-		res.Entries += count
+		if err := writeRelations(ctx, zw, rels, a, sp, colIDs, &sc, now); err != nil {
+			return res, err
+		}
+		if err := writeFile(zw, sp.Slug+"/index.md", now, spaceIndex(sp, lines, colLines, sc.Relations)); err != nil {
+			return res, err
+		}
+		res.Spaces = append(res.Spaces, sc)
+		res.Entries += sc.Entries
+		res.Collections += sc.Collections
+		res.Records += sc.Records
+		res.Relations += sc.Relations
 	}
 	if err := writeFile(zw, "index.md", now, rootIndex(res, now)); err != nil {
 		return res, err
 	}
 	return res, zw.Close()
+}
+
+// collectionExport is how the records of a collection are written into the export of a space: JSON keeps
+// every value exactly, and nothing of a record is left out.
+var collectionExport = collections.Export{Format: collections.FormatJSON, Extra: true, Metadata: true}
+
+// writeCollections writes the collections of a space that the actor manages into the folder collections/
+// of the space and returns the lines of the space index about them and the ids of the collections written.
+// A collection that went away or was closed to the actor since it was listed is left out, before anything
+// of it is written.
+func writeCollections(ctx context.Context, zw *zip.Writer, cols *collections.Store, a docs.Actor, sp spaces.Space, sc *SpaceCount, now time.Time) ([]string, []uuid.UUID, error) {
+	if cols == nil {
+		return nil, nil, nil
+	}
+	list, err := cols.ManagedIn(ctx, a, sp.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	var (
+		lines []string
+		ids   []uuid.UUID
+	)
+	for _, c := range list {
+		dir := sp.Slug + "/collections/" + c.Slug + "/"
+		r, err := cols.ExportInto(ctx, a, c.ID, collectionExport, zw, dir, "knowledge_export", now)
+		if errors.Is(err, collections.ErrNotFound) || errors.Is(err, collections.ErrForbidden) {
+			continue
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		state := ""
+		if r.Collection.Archived {
+			state = ", archived"
+		}
+		lines = append(lines, fmt.Sprintf("* [%s](collections/%s/) - %d records%s", linkText(c.Name), c.Slug, r.Records, state))
+		sc.Collections++
+		sc.Records += r.Records
+		ids = append(ids, c.ID)
+	}
+	return lines, ids, nil
+}
+
+// writeRelations writes relations.json of a space when relations start in it.
+func writeRelations(ctx context.Context, zw *zip.Writer, rels *relations.Store, a docs.Actor, sp spaces.Space, cols []uuid.UUID, sc *SpaceCount, now time.Time) error {
+	if rels == nil {
+		return nil
+	}
+	list, err := rels.ForExport(ctx, a, sp, cols)
+	if err != nil || len(list) == 0 {
+		return err
+	}
+	b, err := json.MarshalIndent(map[string]any{"format": "atrium-relations", "version": 1, "space": sp.Slug, "relations": list}, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := writeFile(zw, sp.Slug+"/relations.json", now, string(b)+"\n"); err != nil {
+		return err
+	}
+	sc.Relations = len(list)
+	return nil
 }
 
 func writeFile(zw *zip.Writer, name string, mod time.Time, content string) error {
@@ -208,7 +301,7 @@ func linkText(title string) string {
 	return r.Replace(title)
 }
 
-func spaceIndex(sp spaces.Space, lines []string) string {
+func spaceIndex(sp spaces.Space, lines, collectionLines []string, relationCount int) string {
 	var b strings.Builder
 	name := sp.Name
 	if sp.Type == "personal" {
@@ -217,10 +310,20 @@ func spaceIndex(sp spaces.Space, lines []string) string {
 	fmt.Fprintf(&b, "# %s\n\n", linkText(name))
 	if len(lines) == 0 {
 		b.WriteString("No entries.\n")
-		return b.String()
+	} else {
+		b.WriteString(strings.Join(lines, "\n"))
+		b.WriteString("\n")
 	}
-	b.WriteString(strings.Join(lines, "\n"))
-	b.WriteString("\n")
+	if len(collectionLines) > 0 {
+		// The records are no entries of the format: each folder holds a JSON file with the records,
+		// schema.json and manifest.json.
+		b.WriteString("\n## Collections\n\n")
+		b.WriteString(strings.Join(collectionLines, "\n"))
+		b.WriteString("\n")
+	}
+	if relationCount > 0 {
+		fmt.Fprintf(&b, "\n## Relations\n\n* [relations.json](relations.json) - %d relations\n", relationCount)
+	}
 	return b.String()
 }
 
@@ -235,6 +338,12 @@ func rootIndex(res Result, now time.Time) string {
 			name, desc = "Personal space", ""
 		}
 		count := fmt.Sprintf("%d entries", sc.Entries)
+		if sc.Collections > 0 {
+			count += fmt.Sprintf(", %d collections with %d records", sc.Collections, sc.Records)
+		}
+		if sc.Relations > 0 {
+			count += fmt.Sprintf(", %d relations", sc.Relations)
+		}
 		if desc != "" {
 			desc += " (" + count + ")"
 		} else {
