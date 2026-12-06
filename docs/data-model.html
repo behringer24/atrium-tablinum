@@ -740,7 +740,7 @@ const TABLES = [
 
 {name:"collection_objects", area:"collections", mig:[23,24],
  purpose:"The records of a collection: data always matches the current schema, extra keeps what did not fit, key and match serve the key and the duplicate hints, revision counts the changes.",
- code:["internal/collections/write.go","internal/collections/query.go","internal/collections/imports.go","internal/collections/migrate.go","internal/quota/quota.go"],
+ code:["internal/collections/write.go","internal/collections/query.go","internal/collections/imports.go","internal/collections/export.go","internal/collections/migrate.go","internal/quota/quota.go"],
  cols:[
   {n:"id", t:"uuid", nn:1, pk:1, d:"gen_random_uuid()"},
   {n:"collection_id", t:"uuid", nn:1, fk:{t:"collections", c:"space_id", del:"CASCADE"}},

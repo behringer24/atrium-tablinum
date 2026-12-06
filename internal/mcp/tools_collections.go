@@ -34,6 +34,7 @@ func (s *Server) registerCollectionTools(ms *mcp.Server) {
 	addTool(s, ms, "query_objects", "Query records", tierUser, false, s.queryObjects)
 	addTool(s, ms, "write_objects", "Write records", tierUser, true, s.writeObjects)
 	addTool(s, ms, "import_objects", "Import records", tierUser, true, s.importObjects)
+	addTool(s, ms, "export_objects", "Export records", tierUser, false, s.exportObjects)
 	addTool(s, ms, "manage_collection", "Manage collection", tierUser, true, s.manageCollection)
 }
 

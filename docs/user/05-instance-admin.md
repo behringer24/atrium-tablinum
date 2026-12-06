@@ -258,7 +258,7 @@ Watch the audit log for `skill_publish`, `skill_approve` with `self_approved`, `
 
 ## Collections
 
-Collections are named sets of records with typed fields (partners, an IT inventory, software licences, products) that assistants query exactly: complete lists, counts and sums. They belong to a team space or to a personal space and take their rights from there; the same roles, the same login and the same audit log apply as for entries. The tools are `list_collections`, `describe_collection`, `query_objects`, `write_objects`, `import_objects` and `manage_collection`; how space admins design collections is in the [space admin guide](04-space-admin.md#collections), and the full reference is [Collections](../collections.md).
+Collections are named sets of records with typed fields (partners, an IT inventory, software licences, products) that assistants query exactly: complete lists, counts and sums. They belong to a team space or to a personal space and take their rights from there; the same roles, the same login and the same audit log apply as for entries. The tools are `list_collections`, `describe_collection`, `query_objects`, `write_objects`, `import_objects`, `export_objects` and `manage_collection`; how space admins design collections is in the [space admin guide](04-space-admin.md#collections), and the full reference is [Collections](../collections.md).
 
 What it means for you:
 
@@ -266,7 +266,7 @@ What it means for you:
 - **Members of their own (Pro).** With the feature `space_hierarchy` a collection of a team space can have members of its own and can be closed to the members of its space; you stay its admin (as a member only when the content separation is on). The [rights report](#rights-report) lists such collections under their space. Details in [Atrium Pro](../pro/pro-edition.md#collections-with-members-of-their-own).
 - **Personal collections are invisible to you.** A collection in a personal space belongs to its owner alone, like everything there. Its address is random, so that it tells nobody that it exists; no tool shows it to you, and the audit log shows only "personal space" with time and action. It is deleted with the personal space when the deadline after offboarding has passed. A personal space handed on at offboarding (Pro) takes its collections along: into the new team space, or into the successor's personal space.
 - **Spaces.** Archiving a space hides its collections as well, and a team space that still holds a collection cannot be deleted.
-- **Nothing is exported.** `export_knowledge` and the backup are different things: the export holds entries only, the database backup holds the collections too.
+- **Export one at a time.** `export_knowledge` holds entries only; the records of a collection are exported with `export_objects` by its admins (you in every team space), as a CSV, JSON or ZIP file through a ten-minute, single-use link like the export of entries ([space admin guide](04-space-admin.md#exporting-records)). The database backup holds all collections.
 
 ### Settings in config.yaml
 
@@ -283,6 +283,7 @@ The section `collections` in `config.yaml` holds the limits and switches. A chan
 | `upload_link_ttl` | 15 minutes | how long an upload link works (once) |
 | `import_ttl` | 24 hours | after this, an import that was not committed is deleted |
 | `max_page_size` / `max_groups` / `query_timeout` | 1,000 / 10,000 / 15 s | records per page, groups of an aggregate, time limit of one query |
+| `export_timeout` | 30 minutes | how long one download of `export_objects` may take; it reads all its records in one snapshot of the database while the file is sent |
 | `undo_days` | 14 | days the state before the last migration of a collection is kept for an undo; `0` = no undo |
 | `max_field_indexes` / `max_field_indexes_total` | 5 / 100 | indexes on fields per collection and for the whole instance (see [Indexes on fields](#indexes-on-fields)); `max_field_indexes: 0` switches them off |
 | `slow_query` / `index_hint_min_records` / `index_hint_min_queries` | 1 s / 10,000 / 5 | when admins are told that an index would pay off: queries slower than `slow_query` (or stopped at `query_timeout`) that sort by one field or pick out at most one in ten records by it, at least `index_hint_min_queries` of them in 14 days, in a collection of at least `index_hint_min_records` records |
@@ -408,7 +409,7 @@ notifications:
 | Spaces and members | `admin_create_space`, `admin_update_space`, `admin_archive_space`, `admin_restore_space`, `admin_delete_space`, `space_add_member`, `space_remove_member` |
 | Users and logins | `login`, `login_denied`, `client_consent` and `client_consent_denied` (client id, the name it gave, the host it sends the user back to), `account_linked`, `admin_offboard_user` (with `admin_right_removed`), `admin_reactivate_user`, `admin_grant_instance_admin`, `admin_revoke_instance_admin`, `revoke_my_sessions`, `admin_revoke_sessions`, `admin_revoke_all_sessions` (number of tokens), `admin_allowlist_add`, `admin_allowlist_remove`, `admin_group_*`, `purge_personal` |
 | Refusals | `denied` (tool and reason; role refusals, approval required, rate limits) |
-| Collections | `collection_create`, `collection_update`, `collection_schema`, `collection_undo`, `collection_index`, `collection_archive`, `collection_unarchive`, `collection_delete`, `write_objects`, `import_upload`, `import_commit` (each with counts, never values; see [Collections](#what-to-watch)) |
+| Collections | `collection_create`, `collection_update`, `collection_schema`, `collection_undo`, `collection_index`, `collection_archive`, `collection_unarchive`, `collection_delete`, `write_objects`, `import_upload`, `import_commit`, `collection_export` (each with counts, never values; see [Collections](#what-to-watch)) |
 | Instance | `admin_context_set`, `admin_context_clear`, `admin_instance_set`, `admin_quota_set` (scope, target, old and new values) |
 
 The server records `audit_purge` when the retention deletes old entries. Each entry has time, user, client label (`claude`, `chatgpt`, `claude-code`, `mcp-skills` for the `skills/*` methods, `api`, `system` for server-side events such as logins), action, space and details.
@@ -455,7 +456,7 @@ Two settings in `config.yaml` (`audit:`) let you keep the audit log where the se
 As instance admin you can take everything out, not only a backup. *"Export all Atrium spaces."* (`export_knowledge` without a space) returns a link that works for ten minutes and once. It leads to a ZIP file with one folder per team space, one Markdown file per entry (with type, tags, state, author, owner, review date, origins and version in the header) and an `index.md` for each folder and for the whole export. The archive follows the [Open Knowledge Format](https://github.com/GoogleCloudPlatform/open-knowledge-format) (OKF, version 0.2), so tools that read that format can use it; what only Atrium knows is under the key `atrium` in each header. *"Export the space Support."* does the same for one space.
 
 - **Rights:** the export follows the admin role. Instance admins hold it in every team space, archived ones included. **Personal spaces are never part of the export** and nobody but their owner can export one.
-- **What it contains:** entries in every state (approved, draft, returned, archived). Not included: older versions of an entry, handoffs, skills (each released skill has its own ZIP export, see [Skills](../skills.md)), collections (there is no export of collections yet) and the audit log.
+- **What it contains:** entries in every state (approved, draft, returned, archived). Not included: older versions of an entry, handoffs, skills (each released skill has its own ZIP export, see [Skills](../skills.md)), collections (exported one at a time with `export_objects`, see [Collections](#collections)) and the audit log.
 - **The link is a credential.** It is signed, valid for ten minutes, works once and is checked again when it is opened: a locked account or a lost admin role gets nothing. Links do not survive a restart of the server. Up to two exports run at the same time; a third is turned away with the request to try again shortly.
 - **Behind a proxy:** the link points to `/export/…` on the public address (`instance.base_url`). Like `/mcp`, it needs no login in the browser and must reach the server unchanged.
 - **Large instances:** the archive is built while it is sent, so it does not fill the server's memory, but a very large export takes time. Do not close the browser tab; an interrupted download does not open as a ZIP.
@@ -618,4 +619,4 @@ Search uses an embedding service you choose (your own TEI server, OpenAI-compati
 
 **Do I have to change the reverse proxy for collections?** Only for the one-time upload links of imports, which carry a whole file to `/import/`. The bundled nginx and the example Caddyfile already allow it; for your own proxy see [Uploads behind a reverse proxy](#uploads-behind-a-reverse-proxy).
 
-**Are collections in the backup and the export?** In the database backup, yes. In `export_knowledge`, no: there is no export of collections yet.
+**Are collections in the backup and the export?** In the database backup, yes. In `export_knowledge`, no: the records of a collection are exported on their own with `export_objects` (*"Export the collection partners as CSV."*), by the admins of the collection.

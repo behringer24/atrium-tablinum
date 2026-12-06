@@ -340,6 +340,14 @@ var defaultDescriptions = map[string]string{
 		`commit (writes all in one transaction; rows that are refused are left out only with accept_skipped=true), cancel and list. ` +
 		`Call ONLY when the user asks to import data. Show the user the check report before you commit. Empty cells leave a field as it is.`,
 
+	"export_objects": `Prepares a download of the records of a collection as a CSV or JSON file (zip=true: a ZIP with the schema and a manifest) and returns a link ` +
+		`that works for ten minutes and once; the file is made on the server at the download, all records or those a filter picks out (same filter, select and sort as query_objects), ` +
+		`so the records never pass through the chat and nothing is cut off. Only admins of the collection export (in the personal space the owner). ` +
+		`Call ONLY when the user explicitly asks to export, download or take out records; for answers, lists and sums in the chat use query_objects. ` +
+		`For a spreadsheet with German settings use separator=semicolon and decimal_comma=true. ` +
+		`Give the link to the user, who opens it in a browser, or download it with the given command if you can run commands and the user wants the file there. ` +
+		`Show the link to nobody else: it is a credential.`,
+
 	"manage_collection": `Creates and manages collections (admins of the space; in the personal space the owner): create (space, name, description, fields, key), ` +
 		`update (name, description, admins_only), schema (the complete new field list: a change that only adds or widens applies at once; one that changes ` +
 		`types, removes or renames fields, narrows choices or changes the key migrates the records after a dry run and needs confirm=true; renames, value_maps, ` +

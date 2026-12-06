@@ -45,7 +45,9 @@ type Options struct {
 	MaxPageSize     int
 	MaxGroups       int
 	QueryTimeout    time.Duration
-	UndoDays        int
+	// ExportTimeout limits one export (export.go): it reads all its records in one statement.
+	ExportTimeout time.Duration
+	UndoDays      int
 	// MaxFieldIndexes is the most indexes on fields a collection may have (0 = admins cannot set any);
 	// MaxFieldIndexesTotal those of all collections together (0 = no limit).
 	MaxFieldIndexes      int
@@ -88,6 +90,9 @@ func (o *Options) defaults() {
 	}
 	if o.QueryTimeout <= 0 {
 		o.QueryTimeout = 15 * time.Second
+	}
+	if o.ExportTimeout <= 0 {
+		o.ExportTimeout = 30 * time.Minute
 	}
 	if o.SlowQuery <= 0 {
 		o.SlowQuery = time.Second

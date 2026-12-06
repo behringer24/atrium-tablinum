@@ -283,6 +283,8 @@ type Collections struct {
 	MaxPageSize  int           `yaml:"max_page_size"`
 	MaxGroups    int           `yaml:"max_groups"`
 	QueryTimeout time.Duration `yaml:"query_timeout"`
+	// ExportTimeout limits one export of records (export_objects), which reads them all at once.
+	ExportTimeout time.Duration `yaml:"export_timeout"`
 	// UndoDays is how long the state before a schema change is kept so that the change can be undone.
 	UndoDays int `yaml:"undo_days"`
 	// MaxFieldIndexes is the most indexes on fields an admin may set on one collection (0 = none, and
@@ -340,7 +342,7 @@ func Defaults() Config {
 			TeamMaxCollections: 50, TeamMaxObjects: 1000000, TeamMaxBytes: 1 << 30,
 			MaxUploadBytes: 100 << 20, MaxPartBytes: 1 << 20, MaxImportRows: 500000,
 			UploadLinkTTL: 15 * time.Minute, ImportTTL: 24 * time.Hour,
-			MaxPageSize: 1000, MaxGroups: 10000, QueryTimeout: 15 * time.Second, UndoDays: 14,
+			MaxPageSize: 1000, MaxGroups: 10000, QueryTimeout: 15 * time.Second, ExportTimeout: 30 * time.Minute, UndoDays: 14,
 			MaxFieldIndexes: 5, MaxFieldIndexesTotal: 100,
 			SlowQuery: time.Second, IndexHintMinRecords: 10000, IndexHintMinQueries: 5,
 		},
@@ -430,8 +432,8 @@ func (c *Config) Validate() error {
 		add("collections quotas must not be negative (0 = unlimited)")
 	}
 	if cl := c.Collections; cl.MaxUploadBytes < 1 || cl.MaxPartBytes < 1 || cl.MaxImportRows < 1 || cl.UploadLinkTTL < time.Minute ||
-		cl.ImportTTL < time.Hour || cl.MaxPageSize < 1 || cl.MaxGroups < 1 || cl.QueryTimeout < time.Second || cl.UndoDays < 0 {
-		add("collections: max_upload_bytes, max_part_bytes, max_import_rows, max_page_size and max_groups must be positive, upload_link_ttl at least 1m, import_ttl at least 1h, query_timeout at least 1s, undo_days 0 or more")
+		cl.ImportTTL < time.Hour || cl.MaxPageSize < 1 || cl.MaxGroups < 1 || cl.QueryTimeout < time.Second || cl.ExportTimeout < time.Minute || cl.UndoDays < 0 {
+		add("collections: max_upload_bytes, max_part_bytes, max_import_rows, max_page_size and max_groups must be positive, upload_link_ttl at least 1m, import_ttl at least 1h, query_timeout at least 1s, export_timeout at least 1m, undo_days 0 or more")
 	}
 	if cl := c.Collections; cl.MaxFieldIndexes < 0 || cl.MaxFieldIndexesTotal < 0 || cl.SlowQuery < 100*time.Millisecond ||
 		cl.IndexHintMinRecords < 1 || cl.IndexHintMinQueries < 1 {

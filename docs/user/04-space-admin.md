@@ -33,6 +33,7 @@ Do not confuse the two admin roles. A **space admin** manages **one** space. An 
 | Create collections, change their settings and fields, undo a migration, archive and delete them (`manage_collection`) | yes | yes |
 | Mark a text field of a collection for IBANs | yes, once an instance admin switched IBAN fields on | yes, likewise |
 | Set and remove indexes on fields of a collection, to make slow queries fast (`manage_collection` with `index`) | yes, within the limits of the instance | yes |
+| Export the records of a collection as a CSV, JSON or ZIP file (`export_objects`) | yes | yes |
 | Delete skills (`delete_skill`) | no | yes |
 | Publish skills of risk class C | no | yes |
 | Create a space, change its name, description, approval requirement or default role | no | yes (`admin_create_space`, `admin_update_space`) |
@@ -124,7 +125,7 @@ As admin of a space you can export everything in it as Markdown files, for a cop
 The assistant answers with a link that works for **ten minutes and only once**. You open it in your browser; there is nothing to install. The ZIP file holds a folder per space, one Markdown file per entry and an `index.md` that lists them. It follows the [Open Knowledge Format](https://github.com/GoogleCloudPlatform/open-knowledge-format) (OKF, version 0.2), so tools that read that format can use it; what only Atrium knows is under the key `atrium` in each header, including the references to the originals (`origins`) of an entry.
 
 - **What is in it:** every entry of the space in every state: approved, draft, returned and archived, each with its title, type, tags, state, author, responsible person, review date and version in a header. The `status` field says whether the entry was approved (`stable`), still a draft (`draft`) or archived (`deprecated`); the exact state is under `atrium`.
-- **What is not:** the history of earlier versions, handoffs and skills (export a skill with its own ZIP, see [Skills](../skills.md)), collections (there is no export of collections yet), and personal spaces. Nobody can export someone else's personal space.
+- **What is not:** the history of earlier versions, handoffs and skills (export a skill with its own ZIP, see [Skills](../skills.md)), collections (export each with `export_objects`, see [Exporting records](#exporting-records)), and personal spaces. Nobody can export someone else's personal space.
 - **Who may:** admins of the space and instance admins. Curators, authors and readers cannot, and the assistant does not tell them whether the space exists.
 - **Trace:** every export is in the audit log with the space and the number of entries, never the content.
 - **Treat the file like the space itself.** It contains drafts and archived entries that not every reader of the space could see. Keep it where only the right people can open it.
@@ -143,7 +144,7 @@ A collection belongs to exactly one space and takes its rights from there:
 |---|---|---|---|---|
 | Find the collection, see its fields, query and aggregate its records | yes | yes | yes | yes |
 | Add, change and delete records, import | no | yes¹ | yes¹ | yes |
-| Create a collection, change its settings and fields, undo a migration, set indexes, archive, delete | no | no | no | yes |
+| Create a collection, change its settings and fields, undo a migration, set indexes, export its records, archive, delete | no | no | no | yes |
 
 ¹ Not in a collection that only admins write (see [Who writes](#who-writes-authors-or-admins-only)).
 
@@ -261,6 +262,20 @@ A value that cannot be converted goes to extra with the reason, and a removed fi
 
 **Limits.** By default a collection can have up to 5 indexes, and the instance up to 100 together; your instance admin sets these numbers and can switch indexes off. An index follows its field through schema changes: a renamed field takes it along, a removed field loses it. While a text field has an index, its `max_length` cannot be raised above 500; remove the index first.
 
+### Exporting records
+
+You can take the records of a collection out as a file, for a spreadsheet, another program or a copy of your own: *"Export the collection partners as CSV for Excel."* (`export_objects`). The assistant answers with a link that works for **ten minutes and only once**, the file name and the number of records. You open the link in your browser; an assistant that can run commands (Claude Code, Codex) can also download the file for you. The file is made by Atrium when you open the link, so the records do not pass through the chat and nothing is cut off, however many there are.
+
+- **All or some:** *"Export the active partners in France, only partner number, name and revenue, sorted by revenue."* The same filters, fields and order as a question work.
+- **Excel with German settings:** ask for semicolons and decimal commas (*"as CSV for a German Excel"*): the file then opens in the right columns with `1234,5`. Without them the file uses commas and `1234.5`, as most other programs expect.
+- **CSV or JSON:** CSV for spreadsheets, JSON (*"as JSON"*) for other programs, with every value exactly as stored. *"As a ZIP with the schema"* adds `schema.json` (the fields with their types, units and import hints) and `manifest.json` (what the file holds).
+- **Formulas:** a text that starts with `=`, `+`, `-` or `@` would run as a formula in a spreadsheet. The CSV puts an apostrophe before such texts, so the spreadsheet only shows them. For other programs ask for the values unchanged (`raw`).
+- **Values that did not fit** (extra) and the record IDs are left out unless you ask for them (*"with extra and the IDs"*).
+- **A file you can import again:** a CSV of a collection imports into a collection with the same fields (see [the author guide](02-author.md#importing-a-csv-file)).
+- **One state:** the file shows the collection as it was when the download began, even if colleagues write meanwhile.
+- **Who may:** admins of the collection (and instance admins in team spaces); in your personal space you. Readers and authors cannot; they can still ask questions and get lists in the chat.
+- **Trace:** every download is in the audit log with the number of records, never values. Treat the file like the collection: keep it where only the right people can open it.
+
 ### Archiving and deleting a collection
 
 - **Archive** (`archive`, *"Archive the collection laptops-2025."*): the collection disappears for everybody except those who manage it, and nobody queries or writes it any more. Its records stay, and `unarchive` brings it back. Archived collections are listed with *"Show the archived collections of Sales."*
@@ -274,7 +289,7 @@ Every value is checked like the text of an entry: passwords, keys, tokens, card 
 
 ### Personal data in collections
 
-Collections often hold personal data, contact persons for example. The rules for entries apply: what an assistant reads goes to the provider of that assistant, and a collection is no place for special categories of personal data without a decision of your organisation. A query sends only the fields it selects and an aggregate only the sums. The descriptions are indexed for the search, the records are not. The audit log records who wrote, imported or changed the schema of which collection, with counts, never values. To remove personal data on request, delete the record or set the field to nothing (`write_objects`).
+Collections often hold personal data, contact persons for example. The rules for entries apply: what an assistant reads goes to the provider of that assistant, and a collection is no place for special categories of personal data without a decision of your organisation. A query sends only the fields it selects and an aggregate only the sums. The descriptions are indexed for the search, the records are not. The audit log records who wrote, imported, exported or changed the schema of which collection, with counts, never values. An export is a file in the hands of a person: it leaves Atrium's rights behind. To remove personal data on request, delete the record or set the field to nothing (`write_objects`).
 
 ## Settings only instance admins change
 
@@ -357,6 +372,10 @@ Ask an instance admin when you need to:
 | "indexes on fields are switched off on this instance" | An instance admin decides; `collections.max_field_indexes` is 0 |
 | An index has the state `failed` | The reason is next to it. Ask again to try again; if it fails again, tell an instance admin |
 | A schema change says the field has an index | Keep `max_length` at 500 or less, or remove the index first and change the schema once it is gone |
+| "Only the admins of a collection export it" | You are reader or author of the collection. Ask an admin of the collection (`space_contacts`) |
+| An export link says "not valid or has expired" | It works once and for ten minutes, and not after a restart of the server. Ask for a new one |
+| "the collection changed since the link was made" | A field of the export was renamed or removed in the meantime. Ask for a new link |
+| "You hold 10 export links that were not used yet" | Use one of them, or wait ten minutes until they expire |
 | "Too many collections" or "too many records" | The limit of the space is reached. Delete or archive what is no longer needed (archived collections still count), or ask an instance admin to raise it |
 
 ## FAQ
@@ -397,7 +416,9 @@ Ask an instance admin when you need to:
 
 **Can a schema change lose data?** No. Values that cannot be converted and removed fields go to extra with the reason, a migration needs your confirmation after a dry run, and the last one can be undone for 14 days while no record changed.
 
-**Can I export a collection or keep it in sync with our CRM?** Not yet. There is no export of collections, and no synchronisation with a CRM or ERP: data comes in by hand, through the chat or from a file.
+**Can I export a collection?** Yes, as its admin: *"Export the collection partners as CSV."* You get a ten-minute, single-use link to a CSV, JSON or ZIP file with all records or those you choose. See [Exporting records](#exporting-records).
+
+**Can I keep a collection in sync with our CRM?** Not yet. There is no synchronisation with a CRM or ERP: data comes in by hand, through the chat or from a file, and goes out as an export.
 
 **What is an index, in one sentence?** A sorted list of one field's values, like the index of a book, so that questions that compare or sort that field do not have to read every record.
 
