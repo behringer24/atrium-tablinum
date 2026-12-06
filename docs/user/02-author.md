@@ -103,7 +103,7 @@ Details of the process are in [Drafts and approval](../approval.md).
 
 | You say | What happens |
 |---|---|
-| *"Update the entry about X: the limit is now 50."* | The assistant loads the current text (`get_knowledge`), applies your change and saves the complete new text (`update_knowledge`, with the version it loaded, so a change by somebody else in the meantime is not overwritten). A new version is recorded |
+| *"Update the entry about X: the limit is now 50."* | The assistant loads the current text (`get_knowledge`), applies your change and saves it (`update_knowledge`, with the version it loaded, so a change by somebody else in the meantime is not overwritten). For a change in a long entry it sends only the changed passages (`edits`) instead of the complete text, which is much faster. A new version is recorded |
 | *"Move that entry to the Engineering space."* | `move_knowledge` after your confirmation. You need write rights in the target, and the entry must be approved (drafts and returned entries cannot be moved). Authors cannot move an approved entry out of a space that requires approval; a curator does that. In a target space with approval it becomes a draft there |
 | *"Archive that entry."* | `archive_knowledge` after your confirmation. It disappears from search and lists but is kept, and you can restore it |
 | *"Show my archived entries."* / *"Restore that entry."* | `list_knowledge` with `status=archived`, then `unarchive_knowledge` (an approved entry in a space with approval goes back to review) |
@@ -317,6 +317,8 @@ Where your organisation has switched it on, you can send an entry or a skill to 
 **What if two people file the same thing?** The duplicate check catches very similar entries in the same space, and always entries with the same title or the same text. Update the existing entry. Entries that only differ in wording are compared by meaning, which works once Atrium has indexed the older entry (seconds, or a little longer when the search service is busy); a new entry is found by exact words at once and by meaning a short while after saving.
 
 **What if two assistants change the same entry at once?** The assistant passes the version it loaded (`expected_version`). If the entry has changed since, the save is refused and nothing is overwritten: the assistant loads the current text, merges your change into it and saves again.
+
+**My entry is long. Does every small change send the whole text again?** No. The assistant can send only the passages that change (`update_knowledge` with `edits`): each names the exact old text and its replacement. That is much faster for long entries. If an old text is not found exactly once, nothing is saved and the assistant loads the entry again.
 
 **Can I make a skill available to everyone?** File it in a space everybody reads. Curators decide on publication; a space for the whole organisation is set up by an instance admin.
 

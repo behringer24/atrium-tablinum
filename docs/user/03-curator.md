@@ -75,7 +75,7 @@ In a space **without approval** a draft exists because somebody asked for a seco
 
 Curators change what authors cannot:
 
-- **Correct an entry of another person**: *"Fix the figure in the entry 'Limits' and update it."* (`update_knowledge`). The author stays the author, your name is recorded with the new version. In a space with approval, an approved entry is changed by curators only.
+- **Correct an entry of another person**: *"Fix the figure in the entry 'Limits' and update it."* (`update_knowledge`; in a long entry only the corrected passage is sent, `edits`). The author stays the author, your name is recorded with the new version. In a space with approval, an approved entry is changed by curators only.
 - **Archive outdated entries** (`archive_knowledge`, after confirmation). Archive instead of deleting: nothing is lost, and you or the author can restore it (`unarchive_knowledge`). Find archived entries with `list_knowledge` `status=archived` or `search_knowledge` with `archive=true` (only on request; it searches only the archive).
 - **Move entries** to the right space (`move_knowledge`, after confirmation). In a space with approval, entries moved by non-curators become drafts; an approved entry that you move into a space with approval stays approved if you are a curator there.
 - **Merge duplicates.** Update the better entry, archive the other.

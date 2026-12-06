@@ -67,8 +67,10 @@ var defaultDescriptions = map[string]string{
 		`and point out an overdue review (review_overdue).`,
 
 	"update_knowledge": `Changes an existing entry in the "{{.ProductName}}" knowledge store. Call ONLY on explicit instruction from the user. ` +
-		`First load the current state with get_knowledge and pass the complete new content (not just the change), ` +
-		`together with expected_version (the version that get_knowledge returned): if somebody changed the entry in the meantime, ` +
+		`First load the current state with get_knowledge, then pass either the complete new content ` +
+		`or, to change parts of a long entry, edits: exact replacements (old_text, new_text) applied in order, ` +
+		`each old_text copied from the loaded content and occurring there exactly once, so you send only what changes. ` +
+		`Always pass expected_version (the version that get_knowledge returned; edits require it): if somebody changed the entry in the meantime, ` +
 		`nothing is saved and the answer names the current version, so load the entry again, merge and retry. ` +
 		`Fields not passed stay unchanged. A returned draft (status rejected, note in review_note) ` +
 		`goes back into review after it has been revised. type, owner (e-mail; empty removes) and review_due (YYYY-MM-DD; empty removes) ` +
