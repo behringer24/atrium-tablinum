@@ -10,6 +10,7 @@ You are an **author** when a space gave you the role *author* (or when everybody
 - [Drafts and approval](#drafts-and-approval)
 - [Maintaining your entries](#maintaining-your-entries)
 - [Writing records in collections](#writing-records-in-collections)
+- [Linking entries and records](#linking-entries-and-records)
 - [Writing skills](#writing-skills)
 - [Sending to a colleague](#sending-to-a-colleague)
 - [Daily workflows](#daily-workflows)
@@ -26,6 +27,7 @@ You are an **author** when a space gave you the role *author* (or when everybody
 | Move your own approved entries to another space | yes, but not out of a space that requires approval: a curator does that |
 | Save skills (`store_skill`), set tags on skills you created (`tag_skill`) | yes, as drafts |
 | Add, change and delete records in collections, import CSV files (`write_objects`, `import_objects`) | yes, unless only admins write the collection |
+| Link your own entries and the records you write to other things you can read (`manage_relations`) | yes; in a space with approval only admins link entries |
 | Create collections or change their fields | no, space admins do (in your personal space you can) |
 | See your own drafts, returned entries and skill versions | yes |
 | Change or move entries of other people | no, curators do |
@@ -174,6 +176,18 @@ Things to know:
 ### What is checked
 
 Every value is checked like the text of an entry: passwords, keys, tokens, card numbers and IBANs are refused, in the fields and in extra. The one exception is a field that a space admin marked for IBANs (for bank details of partners, for example), where the instance allows it. Collections often hold personal data, such as contact persons: keep to what the collection is for, and remember that what an assistant reads goes to the provider of that assistant.
+
+## Linking entries and records
+
+A **relation** states that one thing belongs to another: a contact to a customer, a contract to a partner, an entry to the record it describes. Your colleagues' assistants read it from both ends (*"What belongs to the partner P-10042?"*) and get an exact answer instead of search hits. Details are in [Relations](../relations.md).
+
+- **Ask in your own words:** *"Link the contact Anna Alpha in the collection contacts to the partner P-10042 in business-partners as contact_of."* or *"Mark my entry 'Visit notes Alpha' as describing the partner P-10042."* (`manage_relations` with `add`). The assistant names records by their collection and key, entries by their ID, and can add up to 100 relations at once.
+- **Types:** `belongs_to` (part or member of), `contact_of` (person to talk to about), `contract_of` (contract or agreement about), `describes` (explains or assesses), `evidence_for` (supports a statement or decision), `related_to` (belong together, no direction). The direction matters: the relation starts at the thing that is the contact, the contract, the description.
+- **Where a relation may start:** at your own entries, and at records of collections you may write. Curators link every entry of their space. In a space with mandatory approval only its admins link entries, because a relation has no draft. The other end only needs to be something you can read, also in another team space.
+- **Personal stays personal:** something in your personal space is linked only to other things in your personal space.
+- **Repeating is safe:** adding a relation that exists changes nothing. A note of up to 500 characters can say why the link exists; it is checked for secrets like every text.
+- **Removing:** *"Remove the relation …"* (`manage_relations` with `remove`). You may remove a relation where you may link at one of its two ends. Deleting an entry or a record removes its relations by itself; archiving hides them until it is restored.
+- People only see a relation when they may read both ends, so a link from your entry to a confidential record does not reveal the record to anybody.
 
 ## Writing skills
 
@@ -329,6 +343,10 @@ Where your organisation has switched it on, you can send an entry or a skill to 
 **Can I undo a change to a record?** No. A record keeps its current values and a revision number, not its earlier values, and a deleted record is gone. Use a dry run first, and ask your administrator if something must be recovered from a backup.
 
 **Should I use lenient or strict?** Strict for what you type yourself, so that a mistake is caught at once. Lenient for data from a sheet or another source you cannot clean first: nothing is refused for a bad value, and what did not fit waits in extra.
+
+**Which relation type do I choose?** The most exact one that fits: `contact_of` for a person to talk to, `contract_of` for an agreement, `belongs_to` for a part or a member, `describes` for an entry that explains something, `evidence_for` for something that backs a decision. `related_to` only when none of them fits.
+
+**I linked the wrong thing. How do I undo it?** *"Remove the relation between … and …"* (`manage_relations` with `remove`). You can remove links at things you may change; otherwise ask a curator of the space or an admin of the collection.
 
 **Can I add a field to a collection myself?** No, the fields are decided by the space admins. Tell them what is missing; the proposals of an import check are a good start.
 

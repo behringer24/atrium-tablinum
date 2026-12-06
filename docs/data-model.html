@@ -233,7 +233,7 @@ code{font-family:var(--f-mono); font-size:11.5px; background:var(--surface-2); b
 /*DATA-START*/
 // Highest migration version this page describes. tools/docs/check-data-model.mjs compares it,
 // and the tables, columns, types, foreign keys and indexes below, with the migrations.
-const SCHEMA_VERSION = 25;
+const SCHEMA_VERSION = 26;
 
 const AREAS = [
   {id:"users", name:"Users & groups", h:214},
@@ -247,7 +247,8 @@ const AREAS = [
   {id:"meta", name:"meta & licence", h:292},
   {id:"allowlist", name:"Login allowlist", h:122},
   {id:"quotas", name:"Quotas", h:328},
-  {id:"notify", name:"Notifications", h:92}
+  {id:"notify", name:"Notifications", h:92},
+  {id:"relations", name:"Relations", h:350}
 ];
 
 const TABLES = [
@@ -386,7 +387,7 @@ const TABLES = [
   "<code>internal/authz</code> takes the highest role from direct membership, group memberships and the space's <code>default_role</code>. The owner of a personal space is its admin.",
   "<code>principal_id</code> points to <code>users</code> or <code>groups</code> depending on <code>principal_type</code> and therefore has no foreign key; the triggers on both tables clean up on delete."]},
 
-{name:"documents", area:"knowledge", mig:[1,11,16,18,23],
+{name:"documents", area:"knowledge", mig:[1,11,16,18,23,26],
  purpose:"Knowledge entries (kind = knowledge), personal handoffs (kind = handoff) and the description documents of collections (kind = collection), with content, tags, approval status and a running version number.",
  code:["internal/docs/write.go","internal/docs/review.go","internal/docs/manage.go","internal/docs/handoff.go","internal/docs/collection_doc.go","internal/search/search.go","internal/ingest/ingest.go","internal/quota/quota.go"],
  cols:[
@@ -420,6 +421,7 @@ const TABLES = [
       {n:"documents_expires_idx", m:"btree", d:"(expires_at) WHERE expires_at IS NOT NULL", partial:1, mig:1},
       {n:"documents_owner_idx", m:"btree", d:"(owner_id) WHERE owner_id IS NOT NULL", partial:1, mig:11},
       {n:"documents_sync_key_idx", m:"btree", u:1, d:"(space_id, sync_key) WHERE sync_key IS NOT NULL", partial:1, mig:18}],
+ trg:[{n:"documents_forget_relations", w:"AFTER DELETE, for each statement", f:"relations_forget('entry', 'id')", d:"deletes the relations whose source or target is one of the deleted rows (migration 26)."}],
  notes:[
   "<code>status</code> carries the approval workflow: <code>draft</code> → <code>approved</code> or <code>rejected</code>, plus <code>archived</code>. Curators review with <code>review_knowledge</code>.",
   "Handoffs need an <code>expires_at</code> (CHECK); the hourly task <code>expire_handoffs</code> deletes expired ones (<code>internal/docs/handoff.go</code>).",
@@ -698,7 +700,7 @@ const TABLES = [
  idx:[{impl:1, d:"PRIMARY KEY (version_id, path)"}],
  trg:[{n:"skill_resources_frozen", w:"BEFORE INSERT OR UPDATE OR DELETE, for each row", f:"skill_resources_frozen()", d:"allows changes only while the version is a draft; deleting a whole version by cascade still works."}]},
 
-{name:"collections", area:"collections", mig:[23],
+{name:"collections", area:"collections", mig:[23,26],
  purpose:"The current schema of a collection: field catalogue, key fields, compare fields for duplicate hints, schema version and the description document. One row per collection node in spaces.",
  code:["internal/collections/store.go","internal/collections/migrate.go","internal/collections/fields.go","internal/docs/collection_doc.go"],
  cols:[
@@ -715,6 +717,7 @@ const TABLES = [
   {n:"updated_at", t:"timestamptz", nn:1, d:"now()"}],
  pk:"PRIMARY KEY (space_id)",
  idx:[{impl:1, d:"PRIMARY KEY (space_id)"}],
+ trg:[{n:"collections_forget_relations", w:"AFTER DELETE, for each statement", f:"relations_forget('collection', 'space_id')", d:"deletes the relations whose source or target is one of the deleted rows (migration 26)."}],
  notes:[
   "A collection is a node of the space tree: its row in <code>spaces</code> (<code>type = 'collection'</code>, below the team or personal space it belongs to) holds slug, name, description, status and the rights. This table adds what only a collection has, under the same ID. Deleting the node deletes the collection with its schema versions, records, backups and imports (CASCADE).",
   "<code>fields</code> is the field catalogue as a JSON array: name, type and options of each field (see <code>docs/collections.md</code>). <code>key_fields</code> names the fields that form the key (up to three), <code>compare_fields</code> the fields that point out likely duplicates in a collection without a key (up to five); both are empty when not used.",
@@ -738,7 +741,7 @@ const TABLES = [
   "Written once when the collection is created and once with every schema change, and never changed. The current version is also in <code>collections</code>.",
   "Undoing a migration reads the previous version from here and publishes it again as a new version, so the version numbers only grow."]},
 
-{name:"collection_objects", area:"collections", mig:[23,24],
+{name:"collection_objects", area:"collections", mig:[23,24,26],
  purpose:"The records of a collection: data always matches the current schema, extra keeps what did not fit, key and match serve the key and the duplicate hints, revision counts the changes.",
  code:["internal/collections/write.go","internal/collections/query.go","internal/collections/imports.go","internal/collections/export.go","internal/collections/migrate.go","internal/quota/quota.go"],
  cols:[
@@ -762,7 +765,8 @@ const TABLES = [
       {n:"collection_objects_data", m:"GIN", d:"(data jsonb_path_ops)", mig:23}],
  trg:[{n:"collection_objects_count_insert", w:"AFTER INSERT, for each statement", f:"collection_objects_count_changes()", d:"adds a row of differences to <code>collection_count_changes</code> for the new records (migration 24)."},
       {n:"collection_objects_count_update", w:"AFTER UPDATE, for each statement", f:"collection_objects_count_changes()", d:"the same for the records whose <code>data</code> or <code>extra</code> changed; an update that changes no value records nothing (migration 24)."},
-      {n:"collection_objects_count_delete", w:"AFTER DELETE, for each statement", f:"collection_objects_count_changes()", d:"the same for the deleted records; nothing when the collection itself is being deleted (migration 24)."}],
+      {n:"collection_objects_count_delete", w:"AFTER DELETE, for each statement", f:"collection_objects_count_changes()", d:"the same for the deleted records; nothing when the collection itself is being deleted (migration 24)."},
+      {n:"collection_objects_forget_relations", w:"AFTER DELETE, for each statement", f:"relations_forget('record', 'id')", d:"deletes the relations whose source or target is one of the deleted rows (migration 26)."}],
  notes:[
   "<code>data</code> holds the values as a JSON object, one key per field, and always matches the current schema: queries and aggregates work on it. <code>extra</code> keeps what did not fit (an unknown column of an import, a value that could not be converted), each with the original value and the reason. Nothing is converted silently; a value moves from <code>extra</code> to <code>data</code> as soon as it fits.",
   "<code>key</code> is the normalized value of the key fields; the partial unique index keeps it unique per collection inside the transaction. NULL when the collection has no key. <code>match</code> is the normalized value of the compare fields, used to point out likely duplicates in a collection without a key; NULL without compare fields or when one of them has no value.",
@@ -895,6 +899,29 @@ const TABLES = [
   "A query or aggregate slower than <code>collections.slow_query</code> (default 1 s) that compares a field by range or sorts by it, while the field has no index, adds one to its row. No value, filter or user of the query is kept.",
   "A collection with at least <code>index_hint_min_records</code> records and a field with at least <code>index_hint_min_queries</code> such queries in 14 days gets the hint, in the answers of further slow queries and, for its admins, in <code>describe_collection</code> and <code>list_collections</code>. The hourly task <code>collection_cleanup</code> deletes rows older than 30 days."]},
 
+{name:"relations", area:"relations", mig:[26],
+ purpose:"Typed, directed links between knowledge entries, records of collections and collections: what belongs to what. Read from both ends; visible only to those who read both.",
+ code:["internal/relations/relations.go","internal/relations/write.go","internal/relations/list.go","internal/mcp/tools_relations.go","internal/export/export.go"],
+ cols:[
+  {n:"id", t:"uuid", nn:1, pk:1, d:"gen_random_uuid()"},
+  {n:"source_kind", t:"text", nn:1, chk:"source_kind IN ('entry', 'record', 'collection')"},
+  {n:"source_id", t:"uuid", nn:1, ref:[{t:"documents", c:"id", when:"source_kind = 'entry'"},{t:"collection_objects", c:"id", when:"source_kind = 'record'"},{t:"collections", c:"space_id", when:"source_kind = 'collection'"}]},
+  {n:"type", t:"text", nn:1, chk:"type ~ '^[a-z][a-z_]{1,39}$'"},
+  {n:"target_kind", t:"text", nn:1, chk:"target_kind IN ('entry', 'record', 'collection')"},
+  {n:"target_id", t:"uuid", nn:1, ref:[{t:"documents", c:"id", when:"target_kind = 'entry'"},{t:"collection_objects", c:"id", when:"target_kind = 'record'"},{t:"collections", c:"space_id", when:"target_kind = 'collection'"}]},
+  {n:"note", t:"text", nn:1, d:"''", chk:"char_length(note) <= 500"},
+  {n:"created_by", t:"uuid", fk:{t:"users", c:"id", del:"SET NULL", actor:1}},
+  {n:"created_at", t:"timestamptz", nn:1, d:"now()"}],
+ pk:"PRIMARY KEY (id)", uq:["UNIQUE INDEX relations_link (source_kind, source_id, type, target_kind, target_id)"],
+ chk:["CHECK (source_id <> target_id)"],
+ idx:[{impl:1, d:"PRIMARY KEY (id)"},
+      {n:"relations_link", m:"btree", u:1, d:"(source_kind, source_id, type, target_kind, target_id)", mig:26},
+      {n:"relations_target", m:"btree", d:"(target_kind, target_id)", mig:26}],
+ notes:[
+  "<code>type</code> is one of the fixed catalogue in <code>internal/relations/types.go</code> (<code>belongs_to</code>, <code>contact_of</code>, <code>contract_of</code>, <code>describes</code>, <code>evidence_for</code>, <code>related_to</code>); the check keeps only the form. A relation is stored once: <code>relations_link</code> serves the ends seen from the source and the uniqueness, <code>relations_target</code> the reverse direction. For the symmetric <code>related_to</code> the code also looks for the other direction before it inserts.",
+  "An end lives in one of three tables, so the IDs have no foreign key. The triggers <code>documents_forget_relations</code>, <code>collection_objects_forget_relations</code> and <code>collections_forget_relations</code> delete the relations of deleted ends in the same statement, also when a cascade deletes them (a space with its entries, a collection with its records). Adding locks the rows of both ends (<code>FOR KEY SHARE</code>) until it commits.",
+  "Whether a caller sees a relation is decided in the code from both ends (entries through <code>internal/visibility</code>, records and collections through the collection store); nothing in the table says who may see it. At most 500 relations start from one end; adding takes an advisory lock per end so that the limit holds."]},
+
 {name:"quotas", area:"quotas", mig:[10,23],
  purpose:"Limits the instance admin sets at runtime for entries, skills and collections: for all personal spaces, all team spaces, one user or one team space.",
  code:["internal/quota/quota.go","internal/mcp/tools_admin.go","internal/collections/store.go"],
@@ -1023,14 +1050,15 @@ const FUNCS = [
   {n:"remove_principal_memberships()", mig:"1", d:"trigger function of <code>users_remove_memberships</code> and <code>groups_remove_memberships</code>: deletes the memberships of a deleted user or group in <code>space_members</code>."},
   {n:"skill_versions_frozen()", mig:"7, replaced in 8", d:"freezes skill versions once they leave draft and decides which status changes are allowed."},
   {n:"skill_resources_frozen()", mig:"7", d:"prevents changes to the files of a version that is no longer a draft."},
-  {n:"collection_objects_count_changes()", mig:"24", d:"trigger function of <code>collection_objects_count_insert</code>, <code>_update</code> and <code>_delete</code>: sums the records a statement added, changed or deleted per collection (records, with extra, bytes, names in data and extra) and writes one row to <code>collection_count_changes</code>."}
+  {n:"collection_objects_count_changes()", mig:"24", d:"trigger function of <code>collection_objects_count_insert</code>, <code>_update</code> and <code>_delete</code>: sums the records a statement added, changed or deleted per collection (records, with extra, bytes, names in data and extra) and writes one row to <code>collection_count_changes</code>."},
+  {n:"relations_forget()", mig:"26", d:"trigger function of <code>documents_forget_relations</code>, <code>collection_objects_forget_relations</code> and <code>collections_forget_relations</code> (after delete, once per statement): deletes the relations whose source or target is one of the deleted rows."}
 ];
 
 const LAYOUT = [
   [{a:"oauth", sub:[["oauth_tokens","oauth_clients","oauth_codes","oauth_login_states"],["oauth_consents","oauth_consent_requests"]]}, {a:"meta", sub:[["meta"]]}],
   [{a:"allowlist", sub:[["login_allowlist"]]}, {a:"users", sub:[["users","group_members","groups"],["service_tokens"]]}, {a:"quotas", sub:[["quotas"]]}],
   [{a:"spaces", sub:[["spaces","space_members"]]}, {a:"audit", sub:[["audit_log"]]}, {a:"jobs", sub:[["jobs"]]}, {a:"collections", sub:[["collection_objects","collection_backups","collection_schemas"],["collections","collection_imports","collection_import_rows"],["collection_counts","collection_count_changes"],["collection_indexes","collection_slow_queries"]]}],
-  [{a:"knowledge", sub:[["documents"],["document_versions","chunks"]]}, {a:"skills", sub:[["skills","skill_resources"],["skill_versions"]]}, {a:"notify", sub:[["notification_events","notification_deliveries"],["notification_settings","notification_routes","notification_choices"]]}]
+  [{a:"knowledge", sub:[["documents"],["document_versions","chunks"]]}, {a:"skills", sub:[["skills","skill_resources"],["skill_versions"]]}, {a:"notify", sub:[["notification_events","notification_deliveries"],["notification_settings","notification_routes","notification_choices"]]}, {a:"relations", sub:[["relations"]]}]
 ];
 /*DATA-END*/
 

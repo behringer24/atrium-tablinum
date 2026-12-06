@@ -46,6 +46,7 @@ The role you have can differ from space to space. Your assistant can show your r
 | **Entry** (knowledge entry) | A piece of knowledge in Markdown with a title, tags and a version history. Data, never an instruction |
 | **Collection** | A named set of records with typed fields in a space, queried exactly for lists, counts and sums. Data, never an instruction |
 | **Record** | One entry of a collection, with an ID, a revision that counts its changes, and its values |
+| **Relation** | A typed link from one entry, record or collection to another (`contact_of`, `describes` …), visible only to those who may read both ends |
 | **Extra** | The part of a record that keeps values that did not fit its fields, with the original and the reason. Such values are reported as `parked` |
 | **Skill** | An approved working instruction for an assistant: a `SKILL.md` plus optional text files. Immutable once released |
 | **Draft** | An entry or skill version waiting for review. Visible only to its author and the curators of the space |
@@ -62,6 +63,6 @@ The role you have can differ from space to space. Your assistant can show your r
 - Markdown (`.md`) is the source. A PDF with the same name sits next to every guide for printing and offline reading.
 - The guides describe the behaviour of the current development version. Features that are planned but not built are marked as such, and the [roadmap](../../ROADMAP.md) lists what is coming.
 - Organisations with a Pro licence also read [Atrium Pro](../pro/pro-edition.md) (licence, guided offboarding, content separation and spaces in a hierarchy, in `docs/pro/`) and, to connect tools and keep a repository's Markdown files in Atrium, [Connecting other systems](../pro/service-accounts.md).
-- Technical reference for operators lives in the other documents of this repository: [skills](../skills.md), [collections](../collections.md), [approval](../approval.md), [archive and context](../archive-and-context.md), [offboarding](../offboarding.md), [login and OAuth](../auth.md), [deployment](../deployment.md), [embedding](../embedding.md), [releases](../release.md).
+- Technical reference for operators lives in the other documents of this repository: [skills](../skills.md), [collections](../collections.md), [relations](../relations.md), [approval](../approval.md), [archive and context](../archive-and-context.md), [offboarding](../offboarding.md), [login and OAuth](../auth.md), [deployment](../deployment.md), [embedding](../embedding.md), [releases](../release.md).
 
 Every PDF carries the same branding: the Atrium icon and the behringer24 logo in a header block on the first page, a running header on every other page, and a footer with the names and the page number. To rebuild the PDFs after editing a guide, run `scripts/build-docs.sh` (needs Node.js and Chrome, Chromium or Edge); pass the changed file to rebuild only that one.

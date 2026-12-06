@@ -296,6 +296,48 @@ ORDER BY s.name, s.id`, nonNil(ids))
 	return out, nil
 }
 
+// ManagedIn lists the collections of a space (directly below it) that the caller manages, archived ones
+// included, ordered by name: those an export of the space takes along. A collection of the space that the
+// caller does not manage is left out without a trace, as it is for every other list.
+func (s *Store) ManagedIn(ctx context.Context, a docs.Actor, spaceID uuid.UUID) ([]Collection, error) {
+	rows, err := s.pool.Query(ctx, collectionSelect+`
+WHERE s.type = 'collection' AND s.parent_id = $1
+ORDER BY s.name, s.id`, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	var list []Collection
+	for rows.Next() {
+		c, _, err := scanCollection(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		list = append(list, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(list) == 0 {
+		return nil, nil
+	}
+	p, err := s.spaces.GetByID(ctx, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	var out []Collection
+	for _, c := range list {
+		c.Parent = p
+		c.Personal = p.Type == spaces.TypePersonal
+		c.Archived = c.Archived || p.Archived
+		if CanManage(a, c) {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
 func nonNil(ids []uuid.UUID) []uuid.UUID {
 	if ids == nil {
 		return []uuid.UUID{}

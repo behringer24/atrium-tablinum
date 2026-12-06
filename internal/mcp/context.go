@@ -64,7 +64,7 @@ func (s *Server) instructionsFor(ctx context.Context, a docs.Actor) string {
 	}
 	if cl := s.collectionLines(ctx, a); len(cl) > 0 {
 		b.WriteString("\n\nCollections of structured records (exact lists, counts and sums: describe_collection, then query_objects; " +
-			"list_collections shows all):\n" + strings.Join(cl, "\n"))
+			"list_collections shows all; what belongs to a record, an entry or a collection: list_relations):\n" + strings.Join(cl, "\n"))
 	}
 	if sk := s.skillLines(ctx, a); len(sk) > 0 {
 		b.WriteString("\n\nSkills of the organisation (approved working instructions). Use one only when the user asks for it or agrees; " +

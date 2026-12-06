@@ -55,6 +55,18 @@ type Export struct {
 	Metadata bool
 	// Zip writes a ZIP with the file, the schema (schema.json) and a manifest (manifest.json).
 	Zip bool
+
+	// via names, in the audit entry, the export that took the collection along (ExportInto).
+	via string
+}
+
+// exportSink is where an export writes: a plain file to w, or the files of a bundle into the archive zw,
+// below the folder dir. own says that the archive is the export's own and is closed by it.
+type exportSink struct {
+	w   io.Writer
+	zw  *zip.Writer
+	dir string
+	own bool
 }
 
 // ExportResult says what an export wrote.
@@ -181,6 +193,25 @@ func (s *Store) CheckExport(ctx context.Context, a docs.Actor, id uuid.UUID, e E
 // are read in. An error after the first bytes leaves w with an incomplete file: the caller must not
 // hand it on as complete.
 func (s *Store) Export(ctx context.Context, a docs.Actor, id uuid.UUID, e Export, w io.Writer, now time.Time) (ExportResult, error) {
+	sink := exportSink{w: w}
+	if e.Zip {
+		sink = exportSink{zw: zip.NewWriter(w), own: true}
+	}
+	return s.export(ctx, a, id, e, sink, now)
+}
+
+// ExportInto writes the bundle of a collection (the file with the records, schema.json and manifest.json)
+// into an archive the caller writes and closes, below the folder dir ("sales/collections/partners/"). It
+// is how the export of a space takes its collections along; via names that export in the audit entry.
+// Before anything is written, the rights are checked like for Export: ErrNotFound or ErrForbidden then
+// leave the archive as it was.
+func (s *Store) ExportInto(ctx context.Context, a docs.Actor, id uuid.UUID, e Export, zw *zip.Writer, dir, via string, now time.Time) (ExportResult, error) {
+	e.Zip = true
+	e.via = via
+	return s.export(ctx, a, id, e, exportSink{zw: zw, dir: dir}, now)
+}
+
+func (s *Store) export(ctx context.Context, a docs.Actor, id uuid.UUID, e Export, sink exportSink, now time.Time) (ExportResult, error) {
 	if err := e.normalize(); err != nil {
 		return ExportResult{}, err
 	}
@@ -216,11 +247,10 @@ func (s *Store) Export(ctx context.Context, a docs.Actor, id uuid.UUID, e Export
 		return ExportResult{}, err
 	}
 	res := ExportResult{Collection: c}
-	var zw *zip.Writer
-	out := w
-	if e.Zip {
-		zw = zip.NewWriter(w)
-		if out, err = zw.CreateHeader(&zip.FileHeader{Name: e.dataName(c, now), Method: zip.Deflate, Modified: now}); err != nil {
+	zw := sink.zw
+	out := sink.w
+	if zw != nil {
+		if out, err = zw.CreateHeader(&zip.FileHeader{Name: sink.dir + e.dataName(c, now), Method: zip.Deflate, Modified: now}); err != nil {
 			return ExportResult{}, err
 		}
 	}
@@ -278,14 +308,16 @@ func (s *Store) Export(ctx context.Context, a docs.Actor, id uuid.UUID, e Export
 	}
 	res.Escaped = rw.escaped()
 	if zw != nil {
-		if err := writeZipJSON(zw, "schema.json", now, exportSchema(c)); err != nil {
+		if err := writeZipJSON(zw, sink.dir+"schema.json", now, exportSchema(c)); err != nil {
 			return ExportResult{}, err
 		}
-		if err := writeZipJSON(zw, "manifest.json", now, exportManifest(c, e, ps.sel, res, now)); err != nil {
+		if err := writeZipJSON(zw, sink.dir+"manifest.json", now, exportManifest(c, e, ps.sel, res, now)); err != nil {
 			return ExportResult{}, err
 		}
-		if err := zw.Close(); err != nil {
-			return ExportResult{}, err
+		if sink.own {
+			if err := zw.Close(); err != nil {
+				return ExportResult{}, err
+			}
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -293,6 +325,9 @@ func (s *Store) Export(ctx context.Context, a docs.Actor, id uuid.UUID, e Export
 	}
 	details := map[string]any{"collection": c.Slug, "records": res.Records, "format": e.Format, "fields": len(ps.sel),
 		"filtered": len(e.Filter) > 0, "zip": e.Zip}
+	if e.via != "" {
+		details["via"] = e.via
+	}
 	if err := s.record(ctx, s.pool, a, c, "collection_export", details); err != nil {
 		return res, err
 	}
@@ -573,6 +608,7 @@ func exportManifest(c Collection, e Export, fields []string, res ExportResult, n
 		"records":        res.Records,
 		"fields":         fields,
 		"filtered":       len(e.Filter) > 0,
+		"archived":       c.Archived,
 		"include_extra":  e.Extra,
 		"include_ids":    e.Metadata,
 	}

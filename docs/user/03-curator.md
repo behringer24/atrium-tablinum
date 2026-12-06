@@ -27,6 +27,7 @@ A **curator** keeps the quality of a space. Curators review what authors submit,
 | Archive and restore skills, read the skill archive | yes |
 | Move a skill to another space (`move_skill`), retag any skill (`tag_skill`) | yes (target: author rights needed) |
 | Add, change and delete records in collections, import (`write_objects`, `import_objects`) | yes, like authors; not in a collection that only admins write |
+| Link any entry of the space to other things you can read, remove such links (`manage_relations`) | yes; in a space with approval only admins link entries |
 | Create collections, change their fields, undo a migration, archive or delete them (`manage_collection`) | no, space admins do |
 | Publish a skill of **risk class C** | no, only an instance admin |
 | Lift a block (`unblock_skill`) | no, only a space admin or instance admin |
@@ -101,6 +102,8 @@ What to look at:
 - **Nothing that does not belong there.** Credentials, card numbers and IBANs (outside a field marked for them) are refused automatically. Personal data beyond what the collection is for is not recognised: remove such values (`null`) or records, and tell the space admin.
 
 The audit log records who wrote to which collection, with counts and never values, and a record shows when it was last changed, not by whom. So agree with your authors who maintains which collection.
+
+**Relations.** Entries and records can be linked ([Relations](../relations.md)): a contact to a customer, an entry to the record it describes. As a curator you link every entry of your space, not only your own, except in a space with mandatory approval, where only admins link entries (a relation has no draft). Look after them like the entries: *"Which relations does the entry 'Pricing 2026' have?"* (`list_relations`) and remove what is wrong or outdated (`manage_relations` with `remove`). You may remove a relation where you may link at one of its ends, also one that a colleague from another space set to an entry of yours. Archiving an entry hides its relations until it is restored; deleting removes them.
 
 ## Reviewing skills
 
@@ -255,3 +258,5 @@ Only a **space admin or instance admin** can lift a block (`unblock_skill`), and
 **Can I add a field or change the key of a collection?** No, that is a schema change for the space admins. Tell them what you found; values parked in extra can be taken over into a new field.
 
 **A record contains personal data that must go.** Delete the record, or remove the value by setting the field to nothing. Both are for good. Where only admins write the collection, ask a space admin.
+
+**A colleague linked a wrong entry to one of ours. Can I remove the link?** Yes, if you may link at one of its two ends, which you may for every entry of your space (in a space with approval, ask an admin). *"Remove the relation between … and …"* (`manage_relations` with `remove`).
