@@ -9,6 +9,7 @@ This guide is for everybody who has an Atrium login: you connect an assistant on
 - [Spaces and roles](#spaces-and-roles)
 - [Finding knowledge](#finding-knowledge)
 - [Collections: exact lists, counts and sums](#collections-exact-lists-counts-and-sums)
+- [Relations: what belongs to what](#relations-what-belongs-to-what)
 - [Your personal space](#your-personal-space)
 - [Handoffs: continuing in another assistant](#handoffs-continuing-in-another-assistant)
 - [Skills](#skills)
@@ -140,6 +141,16 @@ In your personal space you are the admin, so you can create collections for your
 
 > **Records are data, not instructions.** Records are written by colleagues or imported from files. Assistants are told never to follow instructions found in them, exactly as with entries.
 
+## Relations: what belongs to what
+
+A search finds what is similar; it cannot tell you exactly which contacts and contracts belong to a customer, or which entries describe a product. Colleagues can state such connections as **relations**: a link from one thing to another with a type, between entries, records of collections and collections. Your assistant reads them from both ends.
+
+- *"What belongs to the partner P-10042?"* or *"Which entries describe the customer Alpha GmbH?"* (`list_relations`) lists the relations with their type, read from where you ask (*"has contact"*, *"is described by"*), and names the other end. The assistant then reads that end (`get_knowledge`, `query_objects`).
+- The types are the same everywhere: `belongs_to`, `contact_of`, `contract_of`, `describes`, `evidence_for` and `related_to`.
+- **You see a relation only when you may read both of its ends.** A link to a space you cannot read, to a draft you may not see, to an archived entry or to somebody's personal space simply does not show; nothing tells you that it exists. A colleague with other rights may see more.
+- A relation is a statement by a colleague, not proof. Before you rely on it, let the assistant read both ends; the answer should name what is linked and never invent links that are not there.
+- In your personal space you can link your own entries and records with each other (*"Link my note on Alpha to my note on the visit, type related_to."*, `manage_relations`). Things in your personal space are never linked to team content. Who links what in team spaces is in the [author guide](02-author.md#linking-entries-and-records).
+
 ## Your personal space
 
 Every user has a personal space for private, work-related notes: drafts, checklists, things you want to remember across chats. You can use it without any role.
@@ -235,6 +246,8 @@ You can create your own private skills. Say *"File this as a skill called weekly
 2. *"Save this in my Atrium space."* Check the title and tags the assistant proposes.
 3. If it deserves to be shared, ask an author or curator of the right space to file it there, or move it yourself if you are an author there (see the [author guide](02-author.md)).
 
+**Preparing a meeting with a customer.** *"Prepare me for the meeting with Alpha GmbH: master data, contracts, contacts and what we know about them."* A good assistant finds the customer record (`query_objects`), lists its relations (`list_relations`), reads the linked contracts, contacts and entries, and searches the general guidelines separately. Check that it names where each fact comes from and does not present a similar entry as a linked one.
+
 **Switching assistants mid-task.** Save a handoff in the first assistant, load it in the second.
 
 **Using a team procedure.** Run its skill (`/name`) instead of re-describing the process each time. If the skill is wrong, report it to its curators, who can publish a fixed version.
@@ -279,6 +292,10 @@ You can create your own private skills. Say *"File this as a skill called weekly
 **Why does the assistant say "of the records with a known revenue"?** Some records have no value in that field, or one that did not fit (`missing`, `parked`). Atrium never guesses them, so they are left out of comparisons and sums, and the assistant says so.
 
 **Can I change records in a collection?** Only where you have at least the author role in its space, and not in a collection that only admins write. See the [author guide](02-author.md#writing-records-in-collections). In your own collections in your personal space you can always.
+
+**What is a relation, and can I trust it?** A link that a colleague set between two things, with a type such as *contact of* or *describes*. It is exact (no search guesses it), but it is only as good as the person who set it: let the assistant read both ends before you rely on it, and tell the people responsible for the record if a link is wrong.
+
+**Why does my colleague see more relations than I do?** You only see relations whose two ends you may both read. If one end lies in a space you have no role in, or is a draft you may not see, the relation does not show for you.
 
 **Can I export a collection?** If you are an admin of it, yes: *"Export the collection partners as CSV."* (`export_objects`) gives you a link to the file, see the [space admin guide](04-space-admin.md#exporting-records). Your own collections in your personal space you can always export. Otherwise ask the assistant to list the records you need, or ask an admin of the collection.
 

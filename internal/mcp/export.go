@@ -233,7 +233,7 @@ func (s *Server) serveExport(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
-	res, err := export.Write(ctx, w, s.Docs, s.Collections, a, list, now)
+	res, err := export.Write(ctx, w, s.Docs, s.Collections, s.Relations, a, list, now)
 	if err != nil {
 		// Part of the archive is already sent; cutting the connection leaves a ZIP that does
 		// not open instead of one that looks complete.
@@ -246,6 +246,9 @@ func (s *Server) serveExport(w http.ResponseWriter, r *http.Request) {
 		details := map[string]any{"entries": sc.Entries, "via": "link"}
 		if sc.Collections > 0 {
 			details["collections"], details["records"] = sc.Collections, sc.Records
+		}
+		if sc.Relations > 0 {
+			details["relations"] = sc.Relations
 		}
 		if err := audit.Insert(ctx, s.Pool, audit.Event{UserID: &uid, Client: "export", Action: "knowledge_export", SpaceID: &sid,
 			Personal: sc.Space.Type == "personal", Details: details}); err != nil {

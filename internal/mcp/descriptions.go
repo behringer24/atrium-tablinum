@@ -359,4 +359,19 @@ var defaultDescriptions = map[string]string{
 		`and explain an index in plain words (index_help of describe_collection) before setting one. ` +
 		`Write descriptions that say what the data means, where it comes from, how current and complete it is. ` +
 		`Never put passwords, keys or other credentials into a collection.`,
+
+	"list_relations": `Lists the relations of an entry, a record or a collection: typed links that someone set between entries, records and collections, ` +
+		`in both directions (direction=out: those that start here, in: those that end here). Use it to answer exactly what belongs to something ` +
+		`(the contacts and contracts of a customer, the entries that describe a record) instead of guessing by similarity; name a record by its id ` +
+		`or by collection and key. Each relation names the other end with kind, id and title: read it with get_knowledge or query_objects (ids) ` +
+		`before you rely on it. You see only relations whose two ends you may read; never claim a relation that is not listed.`,
+
+	"manage_relations": `Adds or removes relations between entries, records and collections, up to 100 per call, all or none. ` +
+		`Types: belongs_to (part or member of), contact_of (person to talk to about), contract_of (contract or agreement about), ` +
+		`describes (explains or assesses), evidence_for (supports a statement or decision), related_to (belong together, no direction). ` +
+		`A relation starts at the source: adding needs the right to change the source (an entry: curators or its author, in a space with ` +
+		`mandatory approval only admins; a record: who writes records of its collection; a collection: its admins) and to read the target; ` +
+		`a personal space is linked only within itself. Adding one that exists changes nothing. remove takes ids from list_relations or the same ` +
+		`ends and type, and needs the right to change one of the two ends. Call ONLY when the user asks to link or unlink things, ` +
+		`or agrees to your proposal; say which relations you set.`,
 }

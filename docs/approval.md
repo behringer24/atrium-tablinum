@@ -26,7 +26,7 @@ Rules:
 
 ## Collections
 
-The records of [collections](collections.md) have no drafts. To keep the rule of a space with mandatory approval, only admins write the records of a collection there: a new collection takes this setting (`admins_only`) from its space. An admin of the space can open a collection to authors where the data needs no review, for example an inventory, and close it again with `manage_collection`. The description of a collection is written only by its admins and needs no approval.
+The records of [collections](collections.md) have no drafts. To keep the rule of a space with mandatory approval, only admins write the records of a collection there: a new collection takes this setting (`admins_only`) from its space. An admin of the space can open a collection to authors where the data needs no review, for example an inventory, and close it again with `manage_collection`. The description of a collection is written only by its admins and needs no approval. [Relations](relations.md) have no drafts either: in a space with mandatory approval only its admins link its entries.
 
 ## Known limits
 
