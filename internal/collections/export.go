@@ -65,6 +65,26 @@ type ExportResult struct {
 	Escaped int
 }
 
+// errSeparator is the message for a separator an export does not know.
+const errSeparator = "separator must be comma, semicolon or tab"
+
+// separators maps the names of a separator to the separators of a CSV; empty is the default comma.
+var separators = map[string]rune{"": ',', "comma": ',', ",": ',', "semicolon": ';', ";": ';', "tab": '\t'}
+
+// ParseSeparator reads the name of a CSV separator: comma (the default, also when empty), semicolon or
+// tab, or the character itself.
+func ParseSeparator(name string) (rune, error) {
+	// A tab is checked before the spaces around a name are cut, which would leave nothing of it.
+	if name == "\t" {
+		return '\t', nil
+	}
+	sep, ok := separators[strings.ToLower(strings.TrimSpace(name))]
+	if !ok {
+		return 0, invalid(errSeparator)
+	}
+	return sep, nil
+}
+
 // normalize checks the description of the file and fills in its defaults.
 func (e *Export) normalize() error {
 	switch e.Format {
@@ -79,7 +99,7 @@ func (e *Export) normalize() error {
 		e.Separator = ','
 	case ',', ';', '\t':
 	default:
-		return invalid("the separator must be a comma, a semicolon or a tab")
+		return invalid(errSeparator)
 	}
 	if e.Format == FormatJSON && (e.DecimalComma || e.Raw || e.Separator != ',') {
 		return invalid("separator, decimal_comma and raw are for csv; json keeps every value unchanged")
@@ -271,7 +291,8 @@ func (s *Store) Export(ctx context.Context, a docs.Actor, id uuid.UUID, e Export
 	if err := tx.Commit(ctx); err != nil {
 		return ExportResult{}, err
 	}
-	details := map[string]any{"records": res.Records, "format": e.Format, "fields": len(ps.sel), "filtered": len(e.Filter) > 0, "zip": e.Zip}
+	details := map[string]any{"collection": c.Slug, "records": res.Records, "format": e.Format, "fields": len(ps.sel),
+		"filtered": len(e.Filter) > 0, "zip": e.Zip}
 	if err := s.record(ctx, s.pool, a, c, "collection_export", details); err != nil {
 		return res, err
 	}

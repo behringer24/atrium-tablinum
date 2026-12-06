@@ -133,7 +133,8 @@ Nothing reaches the records before the commit, and the commit checks the rights 
 - **JSON:** an array with one object per record and line, the fields in the chosen order; a field without a value is left out, numbers are exact JSON numbers, nothing is changed.
 - `include_extra=true` adds the values kept in extra (CSV: one column `extra` with a JSON object), `include_ids=true` the ID, revision and time of the last change of every record.
 - **One state:** the records are read in one snapshot of the database, together with the schema, so the file shows the collection as it was when the download began, even while others write. A download runs at most 30 minutes (`collections.export_timeout`); exports of entries and of records share two slots; a third download is turned away with a request to try again shortly. If the download breaks off, the browser reports it as failed: an incomplete file never looks complete (a JSON file lacks its closing bracket, a ZIP does not open).
-- **Audit:** every download is recorded (`collection_export`) with the number of records and fields, the format and whether a filter was used, never values; in a personal space without details.
+- **Audit:** every download is recorded (`collection_export`) with the collection (its slug, like the other `collection_*` actions), the number of records and fields, the format, whether it was a ZIP and whether a filter was used, never values; in a personal space without details.
+- **Mistakes in the arguments** (an unknown separator, a field that is not in the schema, `separator`, `decimal_comma` or `raw` with `format=json`) are answered as `invalid input` with what is wrong, and no link is made.
 
 ## Schema changes
 

@@ -231,11 +231,12 @@ func TestExportCSVJSONAndZip(t *testing.T) {
 		t.Fatalf("file name %s", name)
 	}
 
-	// Every export is in the audit log, with counts and never values.
-	var n int
+	// Every export is in the audit log, with the collection and counts and never values.
+	var n, named int
 	var details []byte
-	if err := e.pool.QueryRow(e.ctx, `SELECT count(*), max(details::text) FROM audit_log WHERE action = 'collection_export'`).Scan(&n, &details); err != nil || n != 6 {
-		t.Fatalf("audit: %d %v", n, err)
+	if err := e.pool.QueryRow(e.ctx, `SELECT count(*), count(*) FILTER (WHERE details->>'collection' = 'partners'), max(details::text)
+		FROM audit_log WHERE action = 'collection_export'`).Scan(&n, &named, &details); err != nil || n != 6 || named != 6 {
+		t.Fatalf("audit: %d exports, %d name the collection, %v", n, named, err)
 	}
 	if bytes.Contains(details, []byte("FR")) || bytes.Contains(details, []byte("Muster")) {
 		t.Fatalf("audit details carry values: %s", details)
@@ -256,6 +257,19 @@ func TestExportCSVJSONAndZip(t *testing.T) {
 
 // An export that takes longer than its limit ends with an error instead of an incomplete file that
 // looks complete.
+func TestParseSeparator(t *testing.T) {
+	for name, want := range map[string]rune{"": ',', "comma": ',', ",": ',', " Semicolon ": ';', ";": ';', "TAB": '\t', "\t": '\t'} {
+		if got, err := collections.ParseSeparator(name); err != nil || got != want {
+			t.Fatalf("%q: %q %v", name, got, err)
+		}
+	}
+	for _, name := range []string{"pipe", "|", "  x"} {
+		if _, err := collections.ParseSeparator(name); !errors.Is(err, collections.ErrInvalid) || !strings.Contains(err.Error(), "separator must be comma, semicolon or tab") {
+			t.Fatalf("%q: %v", name, err)
+		}
+	}
+}
+
 func TestExportTimeout(t *testing.T) {
 	e := setup(t, collections.Options{ExportTimeout: 200 * time.Millisecond})
 	sp := e.team(t, "ops", false, map[string]authz.Role{"lead@x.de": authz.Admin})

@@ -45,11 +45,19 @@ func TestExportObjectsThroughToolAndLink(t *testing.T) {
 	if _, msg := e.call(t, e.session(t, "stranger@x.de"), "export_objects", map[string]any{"collection": "business-partners"}); msg != "not found" {
 		t.Fatalf("stranger: %q", msg)
 	}
-	if _, msg := e.call(t, lead, "export_objects", map[string]any{"collection": "business-partners", "separator": "pipe"}); !strings.Contains(msg, "separator") {
-		t.Fatalf("unknown separator: %q", msg)
-	}
-	if _, msg := e.call(t, lead, "export_objects", map[string]any{"collection": "business-partners", "select": []any{"nope"}}); !strings.Contains(msg, "not in the schema") {
-		t.Fatalf("unknown field: %q", msg)
+	// Every mistake in the arguments is answered alike: "invalid input" and what is wrong.
+	for _, c := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"separator": "pipe"}, "invalid input\nseparator must be comma, semicolon or tab"},
+		{map[string]any{"select": []any{"nope"}}, "invalid input\nselect: field \"nope\" is not in the schema"},
+		{map[string]any{"format": "json", "decimal_comma": true}, "invalid input\nseparator, decimal_comma and raw are for csv; json keeps every value unchanged"},
+	} {
+		c.args["collection"] = "business-partners"
+		if _, msg := e.call(t, lead, "export_objects", c.args); msg != c.want {
+			t.Fatalf("%v: %q", c.args, msg)
+		}
 	}
 
 	// A CSV for a spreadsheet with German settings, downloaded once.
@@ -110,10 +118,13 @@ func TestExportObjectsThroughToolAndLink(t *testing.T) {
 		t.Fatalf("eleventh link: %q", msg)
 	}
 
-	// Each download is in the audit log.
+	// Each download is in the audit log, with the collection it took the records from.
 	found := 0
 	for _, en := range e.mustCall(t, e.session(t, "boss@x.de"), "admin_audit_log", map[string]any{"action": "collection_export"})["entries"].([]any) {
 		if en.(map[string]any)["action"] == "collection_export" {
+			if d, _ := en.(map[string]any)["details"].(map[string]any); d["collection"] != "business-partners" {
+				t.Fatalf("audit details %v", d)
+			}
 			found++
 		}
 	}
