@@ -205,8 +205,9 @@ func (s *Store) Add(ctx context.Context, a docs.Actor, links []Link) (AddResult,
 			return AddResult{}, fail(ErrNotFound, "link %d: the target (%s) was not found", it.n, it.link.Target)
 		case !r.canLink(src):
 			return AddResult{}, fail(ErrForbidden, "link %d: you may not add relations from this %s: %s", it.n, src.Kind, whyNot(src))
-		case !samePrivacy(src, tgt):
-			return AddResult{}, fail(ErrForbidden, "link %d: a personal space is linked only within itself, so both ends must lie in the same personal space", it.n)
+		case !privacyKept(src, tgt):
+			return AddResult{}, fail(ErrForbidden, "link %d: a relation may point into a personal space only from the same personal space; "+
+				"to link your own notes to team content, name the personal end as the source", it.n)
 		}
 		locks[it.link.Source] = true
 		if it.typ.Symmetric {

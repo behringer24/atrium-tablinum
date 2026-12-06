@@ -11,11 +11,11 @@
 //     counted and not named in an error.
 //   - Writing (adding or removing) needs the right to link at the source and the right to read the target.
 //     The right to link is the right to change the end: for an entry that of changing it (curators, or
-//     its author with the author role), in a team space with mandatory approval only its admins; for a
-//     record the right to write records of its collection; for a collection that of managing it.
-//     Removing needs the right to link at either end.
-//   - A personal space is linked only within itself: when one end lies in a personal space, the other must
-//     lie in the same one.
+//     its author with the author role), in a team space with mandatory approval only its curators and
+//     admins; for a record the right to write records of its collection; for a collection that of
+//     managing it. Removing needs the right to link at either end.
+//   - A relation may start in the caller's personal space and point to team content, never the other way:
+//     when the target lies in a personal space, the source must lie in the same one.
 //   - Relations carry no rights: reading one end never opens the other.
 package relations
 
@@ -346,7 +346,7 @@ func (r *resolver) canLink(e *end) bool {
 	case KindEntry:
 		role := a.Roles.Role(e.Space.ID)
 		if e.Space.Type == spaces.TypeTeam && e.Space.RequireApproval {
-			return role == authz.Admin
+			return role >= authz.Curator
 		}
 		return role >= authz.Curator || (role >= authz.Author && e.authorID == a.User.ID)
 	case KindRecord:
@@ -362,7 +362,7 @@ func whyNot(e *end) string {
 	switch e.Kind {
 	case KindEntry:
 		if e.Space.Type == spaces.TypeTeam && e.Space.RequireApproval {
-			return "in a space with mandatory approval only its admins link entries"
+			return "in a space with mandatory approval only its curators and admins link entries"
 		}
 		return "entries are linked by the curators of their space and by their authors"
 	case KindRecord:
@@ -374,12 +374,11 @@ func whyNot(e *end) string {
 	return "only the admins of a collection link it"
 }
 
-// samePrivacy says whether two ends may be linked: a personal space is linked only within itself.
-func samePrivacy(x, y *end) bool {
-	if x.personal() || y.personal() {
-		return x.Space.ID == y.Space.ID
-	}
-	return true
+// privacyKept says whether a relation from src to tgt keeps personal content private: it may start in a
+// personal space and point to team content, which only the owner then sees with it, but a relation into a
+// personal space must start in the same one, because team content would point to what the team cannot see.
+func privacyKept(src, tgt *end) bool {
+	return !tgt.personal() || src.Space.ID == tgt.Space.ID
 }
 
 func client(a docs.Actor) string {

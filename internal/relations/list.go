@@ -198,7 +198,7 @@ type ExportedEnd struct {
 
 // ForExport returns the relations that start in the space, from its entries or from the given collections
 // of it (those the export takes along) and their records, as far as the caller sees both ends. A relation
-// to a personal space goes along only in the export of that personal space.
+// with an end in a personal space goes along only in the export of that personal space, where it starts.
 func (s *Store) ForExport(ctx context.Context, a docs.Actor, sp spaces.Space, cols []uuid.UUID) ([]Exported, error) {
 	rows, err := s.pool.Query(ctx, relationSelect+`
 WHERE (r.source_kind = 'entry' AND r.source_id IN (SELECT d.id FROM documents d WHERE d.space_id = $1 AND d.kind = 'knowledge'))
@@ -223,7 +223,7 @@ ORDER BY r.created_at, r.id`, sp.ID, nonNil(cols))
 	var out []Exported
 	for _, x := range found {
 		src, tgt := r.get(x.link.Source), r.get(x.link.Target)
-		if src == nil || tgt == nil || !samePrivacy(src, tgt) {
+		if src == nil || tgt == nil || !privacyKept(src, tgt) {
 			continue
 		}
 		if (src.personal() || tgt.personal()) && src.Space.ID != sp.ID {

@@ -24,6 +24,16 @@ func relationsOf(t *testing.T, e *env, email string, args map[string]any) map[st
 	return got
 }
 
+// otherIDs lists the relations of an end and returns the ids of their other ends.
+func otherIDs(t *testing.T, e *env, email string, args map[string]any) map[string]bool {
+	t.Helper()
+	got := map[string]bool{}
+	for _, r := range e.mustCall(t, e.session(t, email), "list_relations", args)["relations"].([]any) {
+		got[r.(map[string]any)["other"].(map[string]any)["id"].(string)] = true
+	}
+	return got
+}
+
 func (e *env) count(t *testing.T, sql string, args ...any) int {
 	t.Helper()
 	var n int
@@ -46,8 +56,9 @@ WHERE s.slug = $1 AND o.data->>$2 = $3`, collection, keyField, key).Scan(&id); e
 func TestRelationsEndToEnd(t *testing.T) {
 	e := exportEnv(t)
 	e.team(t, "sales", "Sales", false, map[string]authz.Role{"lead@x.de": authz.Admin, "deputy@x.de": authz.Admin, "rep@x.de": authz.Author,
-		"viewer@x.de": authz.Reader, "counsel@x.de": authz.Reader, "clerk@x.de": authz.Reader})
-	e.team(t, "legal", "Legal", true, map[string]authz.Role{"counsel@x.de": authz.Admin, "clerk@x.de": authz.Curator, "lead@x.de": authz.Reader})
+		"viewer@x.de": authz.Reader, "counsel@x.de": authz.Reader, "clerk@x.de": authz.Reader, "trainee@x.de": authz.Reader})
+	e.team(t, "legal", "Legal", true, map[string]authz.Role{"counsel@x.de": authz.Admin, "clerk@x.de": authz.Curator, "lead@x.de": authz.Reader,
+		"trainee@x.de": authz.Author})
 	e.team(t, "hr", "HR", false, map[string]authz.Role{"hrboss@x.de": authz.Admin})
 	lead, rep, viewer := e.session(t, "lead@x.de"), e.session(t, "rep@x.de"), e.session(t, "viewer@x.de")
 
@@ -104,7 +115,7 @@ func TestRelationsEndToEnd(t *testing.T) {
 	}{
 		{"viewer@x.de", map[string]any{"action": "add", "links": []any{link(p2, "belongs_to", p1)}}, "records are linked by those who may write records"},
 		{"rep@x.de", map[string]any{"action": "add", "links": []any{link(entry(strategy), "describes", p1)}}, "entries are linked by the curators of their space and by their authors"},
-		{"clerk@x.de", map[string]any{"action": "add", "links": []any{link(entry(contract), "contract_of", p1)}}, "in a space with mandatory approval only its admins link entries"},
+		{"trainee@x.de", map[string]any{"action": "add", "links": []any{link(entry(contract), "contract_of", p1)}}, "in a space with mandatory approval only its curators and admins link entries"},
 		{"rep@x.de", map[string]any{"action": "add", "links": []any{link(p1, "describes", p1)}}, "two different ends"},
 		{"rep@x.de", map[string]any{"action": "add", "links": []any{link(p1, "knows", p2)}}, `"knows" is no relation type`},
 	}
@@ -113,8 +124,8 @@ func TestRelationsEndToEnd(t *testing.T) {
 			t.Errorf("%s %v: %q, want %q", c.who, c.args, msg, c.want)
 		}
 	}
-	// The admin of the approval space links its entry to a record they can read.
-	e.mustCall(t, e.session(t, "counsel@x.de"), "manage_relations", map[string]any{"action": "add", "links": []any{link(entry(contract), "contract_of", p1)}})
+	// A curator of the approval space links its entry to a record they can read: who may approve may link.
+	e.mustCall(t, e.session(t, "clerk@x.de"), "manage_relations", map[string]any{"action": "add", "links": []any{link(entry(contract), "contract_of", p1)}})
 	// The admin of sales links an entry to the contract in legal, which they read.
 	e.mustCall(t, lead, "manage_relations", map[string]any{"action": "add", "links": []any{link(entry(strategy), "evidence_for", entry(contract))}})
 
@@ -152,16 +163,27 @@ func TestRelationsEndToEnd(t *testing.T) {
 		t.Fatalf("page 2: %v", page2)
 	}
 
-	// A personal space is linked only within itself.
+	// A relation may start in a personal space and point to team content, never the other way, also not
+	// for the symmetric type.
 	mine := e.mustCall(t, rep, "store_knowledge", map[string]any{"title": "My view on Alpha", "content": "Private.", "space": "my personal space", "force": true})["id"].(string)
 	mine2 := e.mustCall(t, rep, "store_knowledge", map[string]any{"title": "My plan", "content": "Private too.", "space": "my personal space", "force": true})["id"].(string)
-	if _, msg := e.call(t, rep, "manage_relations", map[string]any{"action": "add", "links": []any{link(entry(mine), "describes", p1)}}); !strings.Contains(msg, "personal space is linked only within itself") {
-		t.Fatalf("personal to team: %q", msg)
-	}
-	if _, msg := e.call(t, rep, "manage_relations", map[string]any{"action": "add", "links": []any{link(entry(notes), "related_to", entry(mine))}}); !strings.Contains(msg, "personal space is linked only within itself") {
-		t.Fatalf("team to personal: %q", msg)
+	e.mustCall(t, rep, "manage_relations", map[string]any{"action": "add", "links": []any{link(entry(mine), "describes", p1)}})
+	for _, l := range []map[string]any{link(entry(notes), "describes", entry(mine)), link(entry(notes), "related_to", entry(mine))} {
+		if _, msg := e.call(t, rep, "manage_relations", map[string]any{"action": "add", "links": []any{l}}); !strings.Contains(msg, "name the personal end as the source") {
+			t.Fatalf("team to personal %v: %q", l["type"], msg)
+		}
 	}
 	e.mustCall(t, rep, "manage_relations", map[string]any{"action": "add", "links": []any{link(entry(mine), "related_to", entry(mine2))}})
+	// Only the owner sees the link from their notes; for everybody else it does not exist.
+	if !otherIDs(t, e, "rep@x.de", p1)[mine] {
+		t.Fatal("the owner does not see the link from their notes")
+	}
+	if otherIDs(t, e, "lead@x.de", p1)[mine] {
+		t.Fatal("the lead sees a link from a personal space")
+	}
+	if _, msg := e.call(t, lead, "list_relations", map[string]any{"kind": "entry", "id": mine}); msg != "not found" {
+		t.Fatalf("lead lists the personal entry: %q", msg)
+	}
 
 	// An archived collection takes its relations out of sight, and back when it is restored.
 	e.mustCall(t, lead, "manage_collection", map[string]any{"action": "archive", "collection": "contacts"})
@@ -198,8 +220,8 @@ SELECT 'record', $1, 'related_to', 'entry', gen_random_uuid() FROM generate_seri
 	if _, msg := e.call(t, viewer, "manage_relations", map[string]any{"action": "remove", "ids": []any{contractRel}}); !strings.Contains(msg, "was not found") {
 		t.Fatalf("viewer remove: %q", msg)
 	}
-	if _, msg := e.call(t, e.session(t, "clerk@x.de"), "manage_relations", map[string]any{"action": "remove", "ids": []any{contractRel}}); !strings.Contains(msg, "you may not remove the relation") {
-		t.Fatalf("clerk remove: %q", msg)
+	if _, msg := e.call(t, e.session(t, "trainee@x.de"), "manage_relations", map[string]any{"action": "remove", "ids": []any{contractRel}}); !strings.Contains(msg, "you may not remove the relation") {
+		t.Fatalf("trainee remove: %q", msg)
 	}
 	rm := e.mustCall(t, lead, "manage_relations", map[string]any{"action": "remove", "ids": []any{contractRel}})
 	if len(rm["removed"].([]any)) != 1 {
@@ -218,7 +240,7 @@ SELECT 'record', $1, 'related_to', 'entry', gen_random_uuid() FROM generate_seri
 	if n := e.count(t, `SELECT count(*) FROM audit_log WHERE action = 'relation_add' AND details->>'type' IS NOT NULL`); n != 5 {
 		t.Fatalf("relation_add events: %d", n)
 	}
-	if n := e.count(t, `SELECT count(*) FROM audit_log WHERE action = 'relation_add' AND details IS NULL`); n != 1 {
+	if n := e.count(t, `SELECT count(*) FROM audit_log WHERE action = 'relation_add' AND details IS NULL`); n != 2 {
 		t.Fatalf("personal events keep no details: %d", n)
 	}
 	if n := e.count(t, `SELECT count(*) FROM audit_log WHERE action = 'relation_remove'`); n != 2 {
@@ -256,9 +278,9 @@ SELECT 'record', $1, 'related_to', 'entry', gen_random_uuid() FROM generate_seri
 	if err := json.Unmarshal([]byte(files["sales/relations.json"]), &rels); err != nil || len(rels.Relations) != 2 || strings.Contains(files["sales/relations.json"], contract) {
 		t.Fatalf("deputy's export: %v %s", err, files["sales/relations.json"])
 	}
-	// The personal space export keeps its own relation; no team export carries it.
+	// The personal space export keeps its relations, also the one to team content; no team export carries them.
 	_, files = download(t, e.exportURL(t, "rep@x.de", map[string]any{"space": "my personal space"}))
-	if !strings.Contains(anyRelations(files), mine2) {
+	if !strings.Contains(anyRelations(files), mine2) || !strings.Contains(anyRelations(files), p1ID) {
 		t.Fatalf("personal export: %v", files)
 	}
 
@@ -301,6 +323,11 @@ func TestRelationsFollowVisibility(t *testing.T) {
 	draft := e.mustCall(t, e.session(t, "writer@x.de"), "store_knowledge", map[string]any{"title": "Draft contract Alpha", "content": "Not yet agreed.", "space": "legal", "force": true})
 	if draft["status"] != "draft" {
 		t.Fatalf("expected a draft: %v", draft)
+	}
+	// An author of the approval space does not link, not even their own draft: a relation has no draft.
+	if _, msg := e.call(t, e.session(t, "writer@x.de"), "manage_relations", map[string]any{"action": "add", "links": []any{
+		map[string]any{"source": map[string]any{"kind": "entry", "id": draft["id"]}, "type": "contract_of", "target": p1}}}); !strings.Contains(msg, "only its curators and admins link entries") {
+		t.Fatalf("author in the approval space: %q", msg)
 	}
 	approved := e.mustCall(t, counsel, "store_knowledge", map[string]any{"title": "Signed contract Alpha", "content": "Agreed.", "space": "legal", "force": true})["id"].(string)
 	e.mustCall(t, counsel, "manage_relations", map[string]any{"action": "add", "links": []any{
