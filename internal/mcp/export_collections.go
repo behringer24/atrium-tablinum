@@ -121,17 +121,14 @@ type exportObjectsOut struct {
 	Message  string       `json:"message"`
 }
 
-// separators maps the names of export_objects to the separators of a CSV.
-var separators = map[string]rune{"": ',', "comma": ',', ",": ',', "semicolon": ';', ";": ';', "tab": '\t', "\t": '\t'}
-
 func (s *Server) exportObjects(ctx context.Context, c *call, in exportObjectsIn) (exportObjectsOut, error) {
 	col, err := s.resolveCollection(ctx, c.Actor, in.Collection, true)
 	if err != nil {
 		return exportObjectsOut{}, err
 	}
-	sep, ok := separators[strings.ToLower(strings.TrimSpace(in.Separator))]
-	if !ok {
-		return exportObjectsOut{}, userErr("separator must be comma, semicolon or tab.")
+	sep, err := collections.ParseSeparator(in.Separator)
+	if err != nil {
+		return exportObjectsOut{}, err
 	}
 	spec := collections.Export{Filter: in.Filter, Select: in.Select, Format: strings.ToLower(strings.TrimSpace(in.Format)),
 		DecimalComma: in.DecimalComma, Raw: in.Raw, Extra: in.Extra, Metadata: in.Metadata, Zip: in.Zip}
