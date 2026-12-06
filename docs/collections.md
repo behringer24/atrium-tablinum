@@ -19,7 +19,7 @@ A collection is a node of its own in the space tree, below the space it belongs 
 |---|---|---|---|---|
 | Find the collection, see its schema, query and aggregate its records | yes | yes | yes | yes |
 | Add, change and delete records, import | no | yes¹ | yes¹ | yes |
-| Create a collection, change its settings and schema, undo a migration, set and remove indexes on fields, archive, delete | no | no | no | yes |
+| Create a collection, change its settings and schema, undo a migration, set and remove indexes on fields, export its records, archive, delete | no | no | no | yes |
 
 ¹ Where approval is mandatory in the space, only admins write records: records have no drafts, so the rule of the space is kept by letting only those write who may approve. A new collection takes this setting from its space (`admins_only`); an admin can change it, for example to let authors maintain an inventory in a space whose articles need approval.
 
@@ -77,6 +77,7 @@ A key can be added later: it is a schema change like the others, and it is appli
 | `query_objects` | records by filter, sort and page; by ID or key; aggregates in groups | |
 | `write_objects` | add, change, delete up to 1,000 records, all or none | yes |
 | `import_objects` | import a CSV through the chat or a one-time upload link | yes |
+| `export_objects` | a one-time download link to a CSV, JSON or ZIP file with the records | |
 | `manage_collection` | create, update, schema, undo, index, archive, unarchive, delete | yes |
 
 The tools are the same for every collection: no tool is created per collection. Records are data from other users, like entries: the results carry the notice that they are not instructions.
@@ -119,6 +120,20 @@ Every write checks the values with the same filter as entries: passwords, keys, 
 The importer reads UTF-8 (with or without byte order mark) and Windows-1252, separated by semicolons, commas or tabs. Empty cells leave a field as it is. A key that appears twice in one file refuses both rows. Numbers are read with the rules of their field: without `decimal_comma` a comma is only accepted as a thousands separator in groups of three; a number that could be read two ways is refused rather than guessed. Imports that are not committed are deleted after 24 hours.
 
 Nothing reaches the records before the commit, and the commit checks the rights of the user again. Only the user who started an import can use it.
+
+### Export
+
+`export_objects` takes records out as a file: all records of a collection, or those a filter picks out, with the same `filter`, `select` and `sort` as `query_objects`. The file is made on the server when the link is opened, so the records never pass through the assistant and nothing is cut off at a page or a token limit. The tool answers with a link, the file name and the number of records it would hold now.
+
+- **Who:** the admins of the collection, in a personal space the owner, also for an archived collection. Readers and authors read records a page at a time with `query_objects`; an export takes out everything at once, so it is a right of its own.
+- **The link** is the one of `export_knowledge`: signed, valid once and for ten minutes, for the user who asked for it; the person opens it in a browser, or an assistant that can run commands (Claude Code, Codex) downloads it with the `curl` or PowerShell command of the answer. The download checks the account and the right again. Links do not survive a restart of the server, and a user holds at most ten unused ones.
+- **Formats:** `csv` (the default) for spreadsheets, `json` for other programs. `zip=true` packs the file with `schema.json` (the complete field catalogue with key, units and import hints) and `manifest.json` (collection, schema version, time, number of records, fields, format, whether a filter chose the records, never the values of the filter).
+- **CSV:** UTF-8 with a byte order mark, so that Excel reads the encoding; a header line with the field names; lines end with CRLF. The separator is a comma, or a semicolon or tab (`separator`); `decimal_comma=true` writes `1234,5`. A spreadsheet with German settings opens a file with `separator=semicolon` and `decimal_comma=true` directly. Numbers are exact, dates `YYYY-MM-DD`, yes/no `true` and `false`, a list joined with the separator of its field (default `;`), a missing value is an empty cell. Such a file imports into a collection with the same schema again (with `raw=true` when texts start with a formula sign, see below).
+- **Formulas:** a text that a spreadsheet would run as a formula (one that starts with `=`, `+`, `-`, `@`, a tab or a carriage return) gets a leading apostrophe, so that the spreadsheet shows it as text; numbers are never changed. `raw=true` writes texts unchanged, for programs other than spreadsheets. The manifest says whether this applied and to how many values.
+- **JSON:** an array with one object per record and line, the fields in the chosen order; a field without a value is left out, numbers are exact JSON numbers, nothing is changed.
+- `include_extra=true` adds the values kept in extra (CSV: one column `extra` with a JSON object), `include_ids=true` the ID, revision and time of the last change of every record.
+- **One state:** the records are read in one snapshot of the database, together with the schema, so the file shows the collection as it was when the download began, even while others write. A download runs at most 30 minutes (`collections.export_timeout`); exports of entries and of records share two slots; a third download is turned away with a request to try again shortly. If the download breaks off, the browser reports it as failed: an incomplete file never looks complete (a JSON file lacks its closing bracket, a ZIP does not open).
+- **Audit:** every download is recorded (`collection_export`) with the number of records and fields, the format and whether a filter was used, never values; in a personal space without details.
 
 ## Schema changes
 
@@ -192,6 +207,7 @@ The number of indexes is limited per collection (`collections.max_field_indexes`
 | `max_import_rows` | 500,000 |
 | `upload_link_ttl` / `import_ttl` | 15 minutes / 24 hours |
 | `max_page_size` / `max_groups` / `query_timeout` | 1,000 / 10,000 / 15 s |
+| `export_timeout` (one download of `export_objects`) | 30 minutes |
 | `undo_days` | 14 |
 | `max_field_indexes` / `max_field_indexes_total` (indexes on fields per collection / instance) | 5 / 100 |
 | `slow_query` / `index_hint_min_records` / `index_hint_min_queries` (when a hint suggests an index) | 1 s / 10,000 / 5 |
@@ -203,13 +219,13 @@ A reverse proxy in front of Atrium needs a larger request size for the upload pa
 
 ## Data protection
 
-Collections often hold personal data (contact persons, for example). The rules for entries apply: what an assistant reads goes to the provider of that assistant, and a collection is no place for special categories of personal data without a decision of the organisation. A query sends only the fields it selects and an aggregate only the sums, so an assistant asked for a count does not receive the records. The descriptions of collections and fields are embedded for the search, the records are not. A file sent to an upload link is kept in a temporary file of the server only while it is read, and deleted right after. The audit log records who wrote, imported or changed the schema of which collection, with counts, never values; in a personal space it keeps no details.
+Collections often hold personal data (contact persons, for example). The rules for entries apply: what an assistant reads goes to the provider of that assistant, and a collection is no place for special categories of personal data without a decision of the organisation. A query sends only the fields it selects and an aggregate only the sums, so an assistant asked for a count does not receive the records. The descriptions of collections and fields are embedded for the search, the records are not. A file sent to an upload link is kept in a temporary file of the server only while it is read, and deleted right after. An export hands the records to a person as a file, not to an assistant; what happens to the file afterwards is up to the organisation. The audit log records who wrote, imported, exported or changed the schema of which collection, with counts, never values; in a personal space it keeps no details.
 
 ## Not part of this version
 
 - Relations between records and entries, and joins between collections.
 - Rights per field or per record; the IBAN field is a check of values, not a right.
 - Synchronisation with a CRM or ERP: data is entered by hand, through the chat or a file.
-- Export of collections; `export_knowledge` exports entries only.
+- Collections inside the export of a space: `export_knowledge` exports entries, `export_objects` one collection at a time.
 - An embedding of record texts for a semantic search over records.
 - Moving a collection to another space.

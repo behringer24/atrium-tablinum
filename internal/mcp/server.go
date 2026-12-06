@@ -141,6 +141,8 @@ type Server struct {
 	// running at once.
 	exports     *exportLinks
 	exportSlots chan struct{}
+	// collExports keeps what the open links of export_objects export.
+	collExports *pendingExports
 
 	// deniedAt remembers when a refusal was last audited (see denied).
 	deniedMu sync.Mutex
@@ -156,7 +158,7 @@ type Server struct {
 func New(d Deps, set Settings) *Server {
 	s := &Server{Deps: d, set: set, limiter: newLimiter(set.WritesPerMinute, time.Minute), reads: newLimiter(set.ReadsPerMinute, time.Minute),
 		svcLimiter: newLimiter(set.ServiceWritesPerMinute, time.Minute),
-		exports:    newExportLinks(), exportSlots: make(chan struct{}, maxParallelExports)}
+		exports:    newExportLinks(), exportSlots: make(chan struct{}, maxParallelExports), collExports: newPendingExports()}
 	short, org := s.set.ShortName, s.set.OrganizationName
 	if short == "" {
 		short = s.set.ProductName

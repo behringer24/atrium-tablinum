@@ -53,7 +53,7 @@ func newExportLinks() *exportLinks {
 
 type linkClaims struct {
 	User  uuid.UUID `json:"u"`
-	Scope string    `json:"s"` // a space id or exportAll
+	Scope string    `json:"s"` // a space id, exportAll, or records of a collection (collectionScope)
 	Exp   int64     `json:"e"`
 	Nonce string    `json:"n"`
 }
@@ -171,7 +171,8 @@ func (s *Server) exportKnowledge(ctx context.Context, c *call, in exportIn) (exp
 
 // ---- download --------------------------------------------------------------------------
 
-// ExportHandler serves GET /export/{token}. The signed link replaces the bearer token, because
+// ExportHandler serves GET /export/{token}, the links of export_knowledge and of export_objects
+// (export_collections.go). The signed link replaces the bearer token, because
 // the person who downloads uses a browser, not an assistant. Everything is checked again at the
 // download: the account must be active and the user must still administer the space.
 func (s *Server) ExportHandler() http.Handler {
@@ -205,6 +206,10 @@ func (s *Server) serveExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a := docs.Actor{User: u, Roles: roles, Client: "export"}
+	if strings.HasPrefix(claims.Scope, collectionScope) {
+		s.serveCollectionExport(w, r, claims, a, now)
+		return
+	}
 	list, err := s.exportSpacesForScope(ctx, a, claims.Scope)
 	if err != nil || len(list) == 0 {
 		http.Error(w, "this link is not valid or has expired", http.StatusNotFound)

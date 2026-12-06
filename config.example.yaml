@@ -193,6 +193,9 @@ collections:
   max_page_size: 1000
   max_groups: 10000
   query_timeout: 15s
+  # One export of records (export_objects) reads them all in one snapshot while the file is
+  # downloaded; this limits how long that may take.
+  export_timeout: 30m
   # Days the state before the last migration of a collection's records is kept, so that it can be
   # undone; 0 = no undo.
   undo_days: 14

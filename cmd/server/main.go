@@ -225,7 +225,7 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 	collectionStore := collections.New(pool, spaceStore, docStore, quotaStore, collections.Options{
 		AllowIBANFields: cl.AllowIBANFields, MaxUploadBytes: cl.MaxUploadBytes, MaxPartBytes: cl.MaxPartBytes, MaxImportRows: cl.MaxImportRows,
 		UploadLinkTTL: cl.UploadLinkTTL, ImportTTL: cl.ImportTTL, MaxPageSize: cl.MaxPageSize, MaxGroups: cl.MaxGroups,
-		QueryTimeout: cl.QueryTimeout, UndoDays: cl.UndoDays,
+		QueryTimeout: cl.QueryTimeout, ExportTimeout: cl.ExportTimeout, UndoDays: cl.UndoDays,
 		MaxFieldIndexes: cl.MaxFieldIndexes, MaxFieldIndexesTotal: cl.MaxFieldIndexesTotal, OwnerURL: ownerURL,
 		SlowQuery: cl.SlowQuery, HintRecords: cl.IndexHintMinRecords, HintQueries: cl.IndexHintMinQueries,
 	})

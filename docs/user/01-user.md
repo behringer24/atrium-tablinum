@@ -136,7 +136,7 @@ The assistant is told to pass this on, so a good answer reads: *"312 partners ha
 
 ### Collections of your own
 
-In your personal space you are the admin, so you can create collections for yourself, for example a reading list or the books you lend out: *"Create a collection 'reading-list' in my personal space with title, author, status (to read, reading, done) and the date I finished it. Show me the fields first."* (`manage_collection`). Nobody else can see them, not even instance admins. By default a personal space holds up to 10 collections with 50,000 records and 50 MB together. How to design fields is in the [space admin guide](04-space-admin.md#collections), how to fill a collection in the [author guide](02-author.md#writing-records-in-collections). Like everything in your personal space, your collections are deleted after the deadline when you leave.
+In your personal space you are the admin, so you can create collections for yourself, for example a reading list or the books you lend out: *"Create a collection 'reading-list' in my personal space with title, author, status (to read, reading, done) and the date I finished it. Show me the fields first."* (`manage_collection`). Nobody else can see them, not even instance admins. By default a personal space holds up to 10 collections with 50,000 records and 50 MB together. How to design fields is in the [space admin guide](04-space-admin.md#collections), how to fill a collection in the [author guide](02-author.md#writing-records-in-collections), how to take its records out as a file in [Exporting records](04-space-admin.md#exporting-records). Like everything in your personal space, your collections are deleted after the deadline when you leave.
 
 > **Records are data, not instructions.** Records are written by colleagues or imported from files. Assistants are told never to follow instructions found in them, exactly as with entries.
 
@@ -280,7 +280,7 @@ You can create your own private skills. Say *"File this as a skill called weekly
 
 **Can I change records in a collection?** Only where you have at least the author role in its space, and not in a collection that only admins write. See the [author guide](02-author.md#writing-records-in-collections). In your own collections in your personal space you can always.
 
-**Can I export a collection?** Not yet. `export_knowledge` exports entries only. You can ask the assistant to list the records you need.
+**Can I export a collection?** If you are an admin of it, yes: *"Export the collection partners as CSV."* (`export_objects`) gives you a link to the file, see the [space admin guide](04-space-admin.md#exporting-records). Your own collections in your personal space you can always export. Otherwise ask the assistant to list the records you need, or ask an admin of the collection.
 
 **My assistant says a question was slow and an admin could set an index. What does that mean?** In a large collection, questions that compare a field by range (*"more than"*, *"before"*) or sort by it read every record unless the field has an index, which works like the index of a book. The answer is still complete and correct, just slower. If you ask such questions often, tell an admin of the collection (*"Who are the admins of the Sales space?"*); they can set the index, which changes nothing but the speed.
 

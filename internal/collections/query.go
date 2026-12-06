@@ -455,30 +455,42 @@ type page struct {
 	bind       string
 }
 
-// planPage compiles a query for one page of records of the collection.
-func (s *Store) planPage(c Collection, a docs.Actor, q Query) (page, error) {
+// selection is the compiled filter, order and fields of a query, shared by its pages and by an export
+// (export.go).
+type selection struct {
+	where     string
+	order     []string
+	args      []any
+	whereArgs int // the parameters of where; the order adds more
+	cp        *compiler
+	sorted    string // the first sort field
+	sel       []string
+}
+
+// planSelection compiles the filter, the order and the chosen fields of a query on the collection. The
+// order ends with the record ID, so that it is stable.
+func planSelection(c Collection, filter map[string]any, sort []SortKey, fields []string) (selection, error) {
 	cp := &compiler{sc: c.Schema}
 	cp.arg(c.ID)
-	p := page{cp: cp, where: "o.collection_id = $1"}
-	if len(q.Filter) > 0 {
-		cond, err := cp.compile(q.Filter, 0)
+	p := selection{cp: cp, where: "o.collection_id = $1"}
+	if len(filter) > 0 {
+		cond, err := cp.compile(filter, 0)
 		if err != nil {
-			return page{}, err
+			return selection{}, err
 		}
 		p.where += " AND " + cond
 	}
 	p.whereArgs = len(cp.args)
-	if len(q.Sort) > maxSortFields {
-		return page{}, invalid("sort by at most %d fields", maxSortFields)
+	if len(sort) > maxSortFields {
+		return selection{}, invalid("sort by at most %d fields", maxSortFields)
 	}
-	var order []string
-	for i, sk := range q.Sort {
+	for i, sk := range sort {
 		f, ok := c.Schema.Field(sk.Field)
 		if !ok {
-			return page{}, invalid("sort: field %q is not in the schema", sk.Field)
+			return selection{}, invalid("sort: field %q is not in the schema", sk.Field)
 		}
 		if f.Type == TypeList {
-			return page{}, invalid("sort: a list field cannot be sorted")
+			return selection{}, invalid("sort: a list field cannot be sorted")
 		}
 		cp.useField(f.Name)
 		if i == 0 {
@@ -491,19 +503,32 @@ func (s *Store) planPage(c Collection, a docs.Actor, q Query) (page, error) {
 		dir := " ASC NULLS LAST"
 		if sk.Desc {
 			dir = " DESC NULLS LAST"
-			if _, named := q.Filter[f.Name]; f.Required || named {
+			if _, named := filter[f.Name]; f.Required || named {
 				dir = " DESC"
 			}
 		}
-		order = append(order, cp.expr(f)+dir)
+		p.order = append(p.order, cp.expr(f)+dir)
 	}
-	order = append(order, "o.id")
-	for _, n := range q.Select {
+	p.order = append(p.order, "o.id")
+	for _, n := range fields {
 		if _, ok := c.Schema.Field(n); !ok {
-			return page{}, invalid("select: field %q is not in the schema", n)
+			return selection{}, invalid("select: field %q is not in the schema", n)
 		}
-		p.sel = append(p.sel, n)
+		if !slices.Contains(p.sel, n) {
+			p.sel = append(p.sel, n)
+		}
 	}
+	p.args = cp.args
+	return p, nil
+}
+
+// planPage compiles a query for one page of records of the collection.
+func (s *Store) planPage(c Collection, a docs.Actor, q Query) (page, error) {
+	ps, err := planSelection(c, q.Filter, q.Sort, q.Select)
+	if err != nil {
+		return page{}, err
+	}
+	p := page{cp: ps.cp, where: ps.where, args: ps.args, whereArgs: ps.whereArgs, sorted: ps.sorted, sel: ps.sel}
 	p.limit = q.Limit
 	if p.limit <= 0 {
 		p.limit = DefaultPageSize
@@ -516,9 +541,8 @@ func (s *Store) planPage(c Collection, a docs.Actor, q Query) (page, error) {
 			return page{}, err
 		}
 	}
-	p.args = cp.args
 	p.sql = `SELECT o.id, o.revision, o.data, o.extra, o.updated_at FROM collection_objects o WHERE ` + p.where +
-		` ORDER BY ` + strings.Join(order, ", ") + fmt.Sprintf(" LIMIT %d OFFSET %d", p.limit+1, p.offset)
+		` ORDER BY ` + strings.Join(ps.order, ", ") + fmt.Sprintf(" LIMIT %d OFFSET %d", p.limit+1, p.offset)
 	return p, nil
 }
 
