@@ -8,7 +8,7 @@ The guiding question for all knowledge features: does an assistant find the righ
 
 ## Next
 
-### Reliable knowledge (candidate for 0.9)
+### Reliable knowledge (candidate for 0.10)
 
 Order: first summarising (self-contained, rule decided), then review reminders together with the notifications they depend on.
 
