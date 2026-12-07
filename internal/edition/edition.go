@@ -145,3 +145,13 @@ func startCommunity(_ context.Context, env Env) (Running, error) {
 	}
 	return community{}, nil
 }
+
+// CollectionMembers says whether a collection may have members of its own, like a sub-space. It is asked of
+// an edition that has the optional method CollectionMembers() bool; the Community edition has none: there a
+// collection has exactly the members and roles of the space it belongs to.
+func CollectionMembers(r Running) bool {
+	if c, ok := r.(interface{ CollectionMembers() bool }); ok {
+		return c.CollectionMembers()
+	}
+	return false
+}

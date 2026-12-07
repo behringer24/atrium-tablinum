@@ -53,7 +53,7 @@ func newExportLinks() *exportLinks {
 
 type linkClaims struct {
 	User  uuid.UUID `json:"u"`
-	Scope string    `json:"s"` // a space id or exportAll
+	Scope string    `json:"s"` // a space id, exportAll, or records of a collection (collectionScope)
 	Exp   int64     `json:"e"`
 	Nonce string    `json:"n"`
 }
@@ -171,7 +171,8 @@ func (s *Server) exportKnowledge(ctx context.Context, c *call, in exportIn) (exp
 
 // ---- download --------------------------------------------------------------------------
 
-// ExportHandler serves GET /export/{token}. The signed link replaces the bearer token, because
+// ExportHandler serves GET /export/{token}, the links of export_knowledge and of export_objects
+// (export_collections.go). The signed link replaces the bearer token, because
 // the person who downloads uses a browser, not an assistant. Everything is checked again at the
 // download: the account must be active and the user must still administer the space.
 func (s *Server) ExportHandler() http.Handler {
@@ -205,6 +206,10 @@ func (s *Server) serveExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a := docs.Actor{User: u, Roles: roles, Client: "export"}
+	if strings.HasPrefix(claims.Scope, collectionScope) {
+		s.serveCollectionExport(w, r, claims, a, now)
+		return
+	}
 	list, err := s.exportSpacesForScope(ctx, a, claims.Scope)
 	if err != nil || len(list) == 0 {
 		http.Error(w, "this link is not valid or has expired", http.StatusNotFound)
@@ -228,7 +233,7 @@ func (s *Server) serveExport(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
-	res, err := export.Write(ctx, w, s.Docs, a, list, now)
+	res, err := export.Write(ctx, w, s.Docs, s.Collections, s.Relations, a, list, now)
 	if err != nil {
 		// Part of the archive is already sent; cutting the connection leaves a ZIP that does
 		// not open instead of one that looks complete.
@@ -238,8 +243,15 @@ func (s *Server) serveExport(w http.ResponseWriter, r *http.Request) {
 	uid := u.ID
 	for _, sc := range res.Spaces {
 		sid := sc.Space.ID
+		details := map[string]any{"entries": sc.Entries, "via": "link"}
+		if sc.Collections > 0 {
+			details["collections"], details["records"] = sc.Collections, sc.Records
+		}
+		if sc.Relations > 0 {
+			details["relations"] = sc.Relations
+		}
 		if err := audit.Insert(ctx, s.Pool, audit.Event{UserID: &uid, Client: "export", Action: "knowledge_export", SpaceID: &sid,
-			Personal: sc.Space.Type == "personal", Details: map[string]any{"entries": sc.Entries, "via": "link"}}); err != nil {
+			Personal: sc.Space.Type == "personal", Details: details}); err != nil {
 			slog.Error("Audit entry for an export failed", "error", err)
 		}
 	}

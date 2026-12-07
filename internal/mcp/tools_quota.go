@@ -22,6 +22,9 @@ type quotasIn struct {
 	Skills        *int64 `json:"skills,omitempty" jsonschema:"set: skills in the space; 0 = unlimited, -1 = inherit"`
 	SkillBytes    *int64 `json:"skill_bytes,omitempty" jsonschema:"set: bytes of skill files in the space over all versions; 0 = unlimited, -1 = inherit"`
 	SkillVersions *int64 `json:"skill_versions,omitempty" jsonschema:"set: versions of one skill; 0 = unlimited, -1 = inherit"`
+	Collections   *int64 `json:"collections,omitempty" jsonschema:"set: collections in the space; 0 = unlimited, -1 = inherit"`
+	Objects       *int64 `json:"objects,omitempty" jsonschema:"set: records in all collections of the space together; 0 = unlimited, -1 = inherit"`
+	ObjectBytes   *int64 `json:"object_bytes,omitempty" jsonschema:"set: bytes of the records in all collections of the space together; 0 = unlimited, -1 = inherit"`
 	Confirm       bool   `json:"confirm,omitempty" jsonschema:"set: true only after confirmation by the user, who was told the new values"`
 }
 
@@ -46,11 +49,13 @@ type quotasOut struct {
 
 func limitValues(r quota.Resolved) map[string]int64 {
 	return map[string]int64{"documents": int64(r.Documents), "bytes": r.Bytes, "skills": int64(r.Skills),
-		"skill_bytes": r.SkillBytes, "skill_versions": int64(r.SkillVersions)}
+		"skill_bytes": r.SkillBytes, "skill_versions": int64(r.SkillVersions),
+		"collections": int64(r.Collections), "objects": int64(r.Objects), "object_bytes": r.ObjectBytes}
 }
 
 func usageValues(u quota.Usage) map[string]int64 {
-	return map[string]int64{"documents": int64(u.Documents), "bytes": u.Bytes, "skills": int64(u.Skills), "skill_bytes": u.SkillBytes}
+	return map[string]int64{"documents": int64(u.Documents), "bytes": u.Bytes, "skills": int64(u.Skills), "skill_bytes": u.SkillBytes,
+		"collections": int64(u.Collections), "objects": int64(u.Objects), "object_bytes": u.ObjectBytes}
 }
 
 func overridesOf(o quota.Overrides) map[string]int64 {
@@ -179,9 +184,10 @@ func (s *Server) quotasGet(ctx context.Context, in quotasIn) (quotasOut, error) 
 }
 
 func (s *Server) quotasSet(ctx context.Context, c *call, in quotasIn) (quotasOut, error) {
-	patch := quota.Patch{Documents: in.Documents, Bytes: in.Bytes, Skills: in.Skills, SkillBytes: in.SkillBytes, SkillVersions: in.SkillVersions}
+	patch := quota.Patch{Documents: in.Documents, Bytes: in.Bytes, Skills: in.Skills, SkillBytes: in.SkillBytes, SkillVersions: in.SkillVersions,
+		Collections: in.Collections, Objects: in.Objects, ObjectBytes: in.ObjectBytes}
 	if patch == (quota.Patch{}) {
-		return quotasOut{}, userErr("Give at least one of documents, bytes, skills, skill_bytes or skill_versions (0 = unlimited, -1 = inherit again).")
+		return quotasOut{}, userErr("Give at least one of documents, bytes, skills, skill_bytes, skill_versions, collections, objects or object_bytes (0 = unlimited, -1 = inherit again).")
 	}
 	scope, id, label, sp, err := s.resolveQuotaScope(ctx, in)
 	if err != nil {

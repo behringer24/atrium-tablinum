@@ -111,6 +111,9 @@ func (s *Store) Delete(ctx context.Context, a Actor, id uuid.UUID) error {
 	if err != nil {
 		return err
 	}
+	if cur.Kind == "collection" { // the description of a collection goes with the collection only
+		return ErrNotFound
+	}
 	if a.Roles.Role(cur.SpaceID) < authz.Admin {
 		return ErrForbidden
 	}

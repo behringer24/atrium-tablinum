@@ -59,14 +59,21 @@ type Params struct {
 	// Archive searches only the archive instead of the active entries. Archived entries
 	// are visible to their author and the curators of the space, nobody else.
 	Archive bool
+	// Kinds keeps hits of these kinds: knowledge (entries) and collection (the descriptions of
+	// collections, see package collections); empty means both.
+	Kinds []string
 }
 
 type Result struct {
-	ChunkID     uuid.UUID
-	DocumentID  uuid.UUID
-	SpaceID     uuid.UUID
-	SpaceName   string
-	SpaceType   string
+	ChunkID    uuid.UUID
+	DocumentID uuid.UUID
+	SpaceID    uuid.UUID
+	SpaceName  string
+	SpaceType  string
+	SpaceSlug  string
+	// Kind is knowledge for an entry and collection for the description of a collection, whose
+	// SpaceSlug then names the collection.
+	Kind        string
 	Title       string
 	HeadingPath string
 	Content     string
@@ -111,7 +118,9 @@ WITH q AS (SELECT (` + s.tsq + `) AS tsq),
 vis AS (
     SELECT d.id FROM documents d
     WHERE ` + visible + `
-      AND d.kind = 'knowledge'
+      AND d.kind = ANY($12::text[])
+      -- an archived collection keeps its admins, but it is out of use: its description is not found
+      AND (d.kind <> 'collection' OR NOT EXISTS (SELECT 1 FROM spaces cs WHERE cs.id = d.space_id AND cs.status = 'archived'))
       AND ($9::text[] IS NULL OR d.tags && $9::text[])
       AND ($10::text[] IS NULL OR d.knowledge_type = ANY($10::text[]))
 ),
@@ -134,7 +143,7 @@ fused AS (
     FROM (SELECT * FROM vec UNION ALL SELECT * FROM fts) r
     GROUP BY id ORDER BY score DESC LIMIT $8
 )
-SELECT c.id, d.id, d.space_id, sp.name, sp.type, d.title, c.heading_path, c.content, d.status,
+SELECT c.id, d.id, d.space_id, sp.name, sp.type, sp.slug, d.kind, d.title, c.heading_path, c.content, d.status,
        d.knowledge_type, au.email::text, d.updated_at, f.score::float8
 FROM fused f
 JOIN chunks c    ON c.id = f.id
@@ -161,7 +170,7 @@ func (s *Service) Search(ctx context.Context, c Caller, p Params) ([]Result, err
 	var results []Result
 	if len(visible) > 0 {
 		var err error
-		if results, err = s.run(ctx, c, q, visible, p.Tags, p.Types, limit, p.Archive); err != nil {
+		if results, err = s.run(ctx, c, q, visible, p.Tags, p.Types, kinds(p.Kinds, p.Archive), limit, p.Archive); err != nil {
 			return nil, err
 		}
 	}
@@ -172,7 +181,7 @@ func (s *Service) Search(ctx context.Context, c Caller, p Params) ([]Result, err
 // queryEmbedBudget bounds the wait for the embedding of a search query.
 const queryEmbedBudget = 5 * time.Second
 
-func (s *Service) run(ctx context.Context, c Caller, q string, visible []uuid.UUID, tags, types []string, limit int, archive bool) ([]Result, error) {
+func (s *Service) run(ctx context.Context, c Caller, q string, visible []uuid.UUID, tags, types, kinds []string, limit int, archive bool) ([]Result, error) {
 	var vec *string
 	// A slow embedding service must not hold up a search: full text answers without it.
 	qctx, cancel := context.WithTimeout(ctx, queryEmbedBudget)
@@ -217,7 +226,7 @@ func (s *Service) run(ctx context.Context, c Caller, q string, visible []uuid.UU
 	if len(types) > 0 {
 		typeFilter = types
 	}
-	rows, err := tx.Query(ctx, s.sql(archive), vec, q, visible, c.Scope.Actor, curator, s.cfg.CandidatesPerMethod, s.cfg.RRFK, limit, tagFilter, typeFilter, s.emb.Model())
+	rows, err := tx.Query(ctx, s.sql(archive), vec, q, visible, c.Scope.Actor, curator, s.cfg.CandidatesPerMethod, s.cfg.RRFK, limit, tagFilter, typeFilter, s.emb.Model(), kinds)
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +234,7 @@ func (s *Service) run(ctx context.Context, c Caller, q string, visible []uuid.UU
 	var out []Result
 	for rows.Next() {
 		var r Result
-		if err := rows.Scan(&r.ChunkID, &r.DocumentID, &r.SpaceID, &r.SpaceName, &r.SpaceType, &r.Title,
+		if err := rows.Scan(&r.ChunkID, &r.DocumentID, &r.SpaceID, &r.SpaceName, &r.SpaceType, &r.SpaceSlug, &r.Kind, &r.Title,
 			&r.HeadingPath, &r.Content, &r.Status, &r.Type, &r.AuthorEmail, &r.UpdatedAt, &r.Score); err != nil {
 			return nil, err
 		}
@@ -278,4 +287,37 @@ func restrict(visible, filter []uuid.UUID) []uuid.UUID {
 		}
 	}
 	return out
+}
+
+// Document kinds the search returns.
+const (
+	KindKnowledge  = "knowledge"
+	KindCollection = "collection"
+)
+
+// kinds resolves the kind filter: both kinds by default, only entries in the archive (collections are
+// never archived as documents).
+func kinds(want []string, archive bool) []string {
+	if archive {
+		return []string{KindKnowledge}
+	}
+	var out []string
+	for _, k := range want {
+		if (k == KindKnowledge || k == KindCollection) && !includesStr(out, k) {
+			out = append(out, k)
+		}
+	}
+	if len(out) == 0 {
+		return []string{KindKnowledge, KindCollection}
+	}
+	return out
+}
+
+func includesStr(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }

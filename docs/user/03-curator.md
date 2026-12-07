@@ -7,6 +7,7 @@ A **curator** keeps the quality of a space. Curators review what authors submit,
 - [What curators can and cannot do](#what-curators-can-and-cannot-do)
 - [Reviewing knowledge](#reviewing-knowledge)
 - [Looking after entries](#looking-after-entries)
+- [Looking after collections](#looking-after-collections)
 - [Reviewing skills](#reviewing-skills)
 - [Publishing, blocking and archiving skills](#publishing-blocking-and-archiving-skills)
 - [Rules that apply to you](#rules-that-apply-to-you)
@@ -20,11 +21,14 @@ A **curator** keeps the quality of a space. Curators review what authors submit,
 |---|---|
 | Everything an author can | yes |
 | See all drafts, returned entries and unreleased skill versions of the space | yes |
-| Review knowledge drafts (`review_knowledge`) | yes, not your own |
+| Review knowledge drafts (`review_knowledge`) | yes; your own only in a space with approval (see [Curators and their own drafts](#curators-and-their-own-drafts)) |
 | Change, move, archive and restore **any** entry of the space (in a space with approval, archiving an approved entry is yours, not the author's) | yes |
 | Review skills (`review_skill`), release (`publish_skill`), withdraw (`block_skill`) | yes (you cannot review your own versions) |
 | Archive and restore skills, read the skill archive | yes |
 | Move a skill to another space (`move_skill`), retag any skill (`tag_skill`) | yes (target: author rights needed) |
+| Add, change and delete records in collections, import (`write_objects`, `import_objects`) | yes, like authors; not in a collection that only admins write |
+| Link any entry of the space to other things you can read, remove such links (`manage_relations`) | yes, also in a space with approval (authors do not link entries there) |
+| Create collections, change their fields, undo a migration, archive or delete them (`manage_collection`) | no, space admins do |
 | Publish a skill of **risk class C** | no, only an instance admin |
 | Lift a block (`unblock_skill`) | no, only a space admin or instance admin |
 | Delete entries for good (`delete_knowledge`) | no, space admins do |
@@ -72,7 +76,7 @@ In a space **without approval** a draft exists because somebody asked for a seco
 
 Curators change what authors cannot:
 
-- **Correct an entry of another person**: *"Fix the figure in the entry 'Limits' and update it."* (`update_knowledge`). The author stays the author, your name is recorded with the new version. In a space with approval, an approved entry is changed by curators only.
+- **Correct an entry of another person**: *"Fix the figure in the entry 'Limits' and update it."* (`update_knowledge`; in a long entry only the corrected passage is sent, `edits`). The author stays the author, your name is recorded with the new version. In a space with approval, an approved entry is changed by curators only.
 - **Archive outdated entries** (`archive_knowledge`, after confirmation). Archive instead of deleting: nothing is lost, and you or the author can restore it (`unarchive_knowledge`). Find archived entries with `list_knowledge` `status=archived` or `search_knowledge` with `archive=true` (only on request; it searches only the archive).
 - **Move entries** to the right space (`move_knowledge`, after confirmation). In a space with approval, entries moved by non-curators become drafts; an approved entry that you move into a space with approval stays approved if you are a curator there.
 - **Merge duplicates.** Update the better entry, archive the other.
@@ -82,6 +86,24 @@ Curators change what authors cannot:
 - **Restoring**: when an author restores an approved entry in a space with approval, it goes back to review as a draft, so the archive is no way around approval. When a curator restores it, it stays approved.
 
 Permanent deletion of entries is for space admins, for example for personal data that must go.
+
+## Looking after collections
+
+Collections hold records with typed fields that assistants query exactly (see [Collections](01-user.md#collections-exact-lists-counts-and-sums) and, for writing them, the [author guide](02-author.md#writing-records-in-collections)). As a curator you write records like an author, unless the collection is written by admins only. The fields, the key and the settings of a collection are decided by the space admins.
+
+**There is no review queue for records.** Records have no drafts: what an author saves is visible at once. That is why, in a space where approval is mandatory, a new collection is written by admins only, and an admin decides whether to open it to authors and curators. Your part is to look afterwards, so that the numbers people rely on stay right.
+
+What to look at:
+
+- **Values in extra.** *"Describe the collection partners."* (`describe_collection`) shows how many records keep values that did not fit (`records_with_extra`) and under which names (`extra_fields`). A name that is a field means values that did not fit that field, for example text in a number field: *"Show the partners without a valid revenue, with their values in extra."*, then correct them with the author or yourself. A name that is not a field is usually a column of an import: if the values matter, ask a space admin to add a field and take them over.
+- **Missing values** in fields people count or add up: *"How many partners have no country?"* Every missing value is a record that no comparison and no sum includes.
+- **Likely duplicates** in a collection without a key: *"Which company names appear more than once in partners?"* (an aggregate that counts per name). Correct or delete the extra records; deleting a record is for good.
+- **The description.** It is what a search finds and what an assistant reads to decide whether the collection answers a question. It should say what the data means, where it comes from, how current and complete it is. If it does not, ask a space admin to improve it.
+- **Nothing that does not belong there.** Credentials, card numbers and IBANs (outside a field marked for them) are refused automatically. Personal data beyond what the collection is for is not recognised: remove such values (`null`) or records, and tell the space admin.
+
+The audit log records who wrote to which collection, with counts and never values, and a record shows when it was last changed, not by whom. So agree with your authors who maintains which collection.
+
+**Relations.** Entries and records can be linked ([Relations](../relations.md)): a contact to a customer, an entry to the record it describes. As a curator you link every entry of your space, not only your own, also in a space with mandatory approval: there only curators and admins link entries, because a relation has no draft and you are the ones who approve. Look after them like the entries: *"Which relations does the entry 'Pricing 2026' have?"* (`list_relations`) and remove what is wrong or outdated (`manage_relations` with `remove`). You may remove a relation where you may link at one of its ends, also one that a colleague from another space set to an entry of yours. Archiving an entry hides its relations until it is restored; deleting removes them.
 
 ## Reviewing skills
 
@@ -175,6 +197,7 @@ Only a **space admin or instance admin** can lift a block (`unblock_skill`), and
 - Skim the newest entries (*"Show the newest entries in Support"*) for duplicates, contradictions and weak titles.
 - Check for aged drafts and ask authors to finish or withdraw them.
 - Re-check skills that changed hands or got new versions.
+- Look at the collections of the space: values in extra, missing values in the fields people count with, likely duplicates.
 
 **Quarterly.**
 - Review the content: archive outdated entries, merge duplicates, fix tags. If the skill `knowledge-lint` is released, *"/knowledge-lint the space Support."* produces a report of outdated entries, duplicates, contradictions, broken references, sensitive content and aged drafts, and fixes what you confirm, one change at a time. It never deletes or approves. In spaces with more than 100 entries it works tag by tag and says what it did not check.
@@ -206,7 +229,7 @@ Only a **space admin or instance admin** can lift a block (`unblock_skill`), and
 
 **Do I have to approve everything?** No. Reject or return with a note. A short, helpful note is part of the job.
 
-**Can I approve my own entry?** No (admins can, marked `self`). Ask another curator.
+**Can I approve my own entry?** In a space with approval, yes: your own entries start as drafts there, and releasing one is a deliberate second step, marked `self` in the audit log. Prefer a colleague's review for anything others rely on. In a space without approval, no: there a draft is a request for a second look, so another curator approves it (admins of the space and instance admins can always release their own drafts).
 
 **What is the digest?** A SHA-256 fingerprint of all files of a skill version. It proves you approve exactly what you read.
 
@@ -227,3 +250,13 @@ Only a **space admin or instance admin** can lift a block (`unblock_skill`), and
 **A skill uses tools and I am not sure of the class.** Choose the higher class. Ask an instance admin if class C is possible; they publish those anyway.
 
 **A draft contains personal data.** Return it. If it is already visible, archive it to stop it being served, then ask a space admin to delete it for good (that works on archived entries too).
+
+**Do I review records in collections?** No. Records have no drafts and are visible as soon as they are saved. You look after them afterwards: values in extra, missing values, duplicates.
+
+**Why can I not write in a collection of my space?** It is written by admins only, which is the default in a space where approval is mandatory. A space admin can open it to authors and curators.
+
+**Can I add a field or change the key of a collection?** No, that is a schema change for the space admins. Tell them what you found; values parked in extra can be taken over into a new field.
+
+**A record contains personal data that must go.** Delete the record, or remove the value by setting the field to nothing. Both are for good. Where only admins write the collection, ask a space admin.
+
+**A colleague linked a wrong entry to one of ours. Can I remove the link?** Yes, if you may link at one of its two ends, which you may for every entry of your space (in a space with approval, ask an admin). *"Remove the relation between … and …"* (`manage_relations` with `remove`).

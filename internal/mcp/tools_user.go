@@ -38,6 +38,8 @@ func (s *Server) registerUserTools(ms *mcp.Server) {
 	addTool(s, ms, "handoff_list", "List handoffs", tierUser, false, s.handoffList)
 	addTool(s, ms, "handoff_load", "Load handoff", tierUser, false, s.handoffLoad)
 	s.registerSkillTools(ms)
+	s.registerCollectionTools(ms)
+	s.registerRelationTools(ms)
 	s.registerShareTools(ms)
 	s.registerEditionTools(ms, tierUser, true)
 }
@@ -452,6 +454,7 @@ type searchIn struct {
 	Limit   int      `json:"limit,omitempty" jsonschema:"Number of hits, default 5, at most 20"`
 	Archive bool     `json:"archive,omitempty" jsonschema:"true = search ONLY the archive (instead of the active entries), only on the explicit request of the user"`
 	Types   []string `json:"types,omitempty" jsonschema:"Optional: only entries of these knowledge types (rule, documentation, recommendation, experience)"`
+	Kinds   []string `json:"kinds,omitempty" jsonschema:"Optional: knowledge (entries) and/or collection (collections of structured records, found by their description); default both"`
 }
 
 type hitInfo struct {
@@ -466,6 +469,11 @@ type hitInfo struct {
 	Author    string  `json:"author"`
 	Updated   string  `json:"updated"`
 	Score     float64 `json:"score"`
+	// Kind is knowledge for an entry and collection for the description of a collection; Collection then names
+	// it and Next says how to read its records.
+	Kind       string `json:"kind"`
+	Collection string `json:"collection,omitempty"`
+	Next       string `json:"next,omitempty"`
 }
 
 type searchOut struct {
@@ -476,7 +484,7 @@ type searchOut struct {
 
 func (s *Server) searchKnowledge(ctx context.Context, c *call, in searchIn) (searchOut, error) {
 	a := c.Actor
-	p := search.Params{Query: in.Query, Tags: in.Tags, Limit: in.Limit, Archive: in.Archive}
+	p := search.Params{Query: in.Query, Tags: in.Tags, Limit: in.Limit, Archive: in.Archive, Kinds: in.Kinds}
 	for _, t := range in.Types {
 		typ, err := parseType(t)
 		if err != nil {
@@ -502,6 +510,7 @@ func (s *Server) searchKnowledge(ctx context.Context, c *call, in searchIn) (sea
 				return searchOut{}, userErr(fmt.Sprintf("Space %q not found.", ref))
 			}
 		}
+		p.Spaces = append(p.Spaces, s.collectionsBelow(ctx, a, p.Spaces)...)
 	}
 	rs, err := s.Search.Search(ctx, search.Caller{Scope: a.Scope(), PersonalSpace: a.User.PersonalSpaceID, Client: a.Client}, p)
 	if err != nil {
@@ -513,10 +522,16 @@ func (s *Server) searchKnowledge(ctx context.Context, c *call, in searchIn) (sea
 		if r.SpaceType == "personal" {
 			name = "My personal space"
 		}
-		out.Results = append(out.Results, hitInfo{
+		hit := hitInfo{
 			ID: r.DocumentID.String(), Title: r.Title, Type: r.Type, Space: name, SpaceType: r.SpaceType, Section: r.HeadingPath,
 			Excerpt: r.Content, Status: r.Status, Author: r.AuthorEmail, Updated: r.UpdatedAt.Format(time.RFC3339), Score: r.Score,
-		})
+			Kind: search.KindKnowledge,
+		}
+		if r.Kind == search.KindCollection {
+			hit.Kind, hit.Type, hit.Collection = search.KindCollection, "collection", r.SpaceSlug
+			hit.Next = "A collection of structured records: call describe_collection (collection=" + r.SpaceSlug + "), then query_objects for exact lists, counts and sums."
+		}
+		out.Results = append(out.Results, hit)
 	}
 	switch {
 	case len(out.Results) == 0 && in.Archive:
@@ -554,7 +569,8 @@ type updateIn struct {
 	// ExpectedVersion makes the update safe against a concurrent change.
 	ExpectedVersion *int      `json:"expected_version,omitempty" jsonschema:"The version of the entry you loaded (the version field of get_knowledge). If somebody changed the entry since, nothing is saved and the answer names the current version: load it again, merge and retry. Always pass it."`
 	Title           *string   `json:"title,omitempty" jsonschema:"New title"`
-	Content         *string   `json:"content,omitempty" jsonschema:"Complete new content (Markdown)"`
+	Content         *string   `json:"content,omitempty" jsonschema:"Complete new content (Markdown). To change parts of a long entry, pass edits instead"`
+	Edits           []editIn  `json:"edits,omitempty" jsonschema:"Changes to the content as exact replacements, applied in order, instead of the complete content (not together with content; needs expected_version). Each old_text must occur exactly once in the content as it stands when that edit is applied; if one does not, nothing is saved. At most 100"`
 	Tags            *[]string `json:"tags,omitempty" jsonschema:"New complete tag list"`
 	Type            *string   `json:"type,omitempty" jsonschema:"New knowledge type: rule (binding; curators and admins of the space only), documentation, recommendation or experience"`
 	Owner           *string   `json:"owner,omitempty" jsonschema:"E-mail of the new responsible person (team spaces; must be able to read the space); an empty string removes the responsible person"`
@@ -563,15 +579,24 @@ type updateIn struct {
 	Origins   *[]originIO `json:"origins,omitempty" jsonschema:"The complete new list of references to the originals (replaces the old list; an empty list removes all). Atrium stores only the references"`
 }
 
+// editIn is one replacement in the content of an entry.
+type editIn struct {
+	OldText string `json:"old_text" jsonschema:"The exact text to replace, copied from the current content with its spaces and line breaks; include enough around it that it occurs only once"`
+	NewText string `json:"new_text" jsonschema:"The text to put in its place; empty deletes old_text"`
+}
+
 func (s *Server) updateKnowledge(ctx context.Context, c *call, in updateIn) (docInfo, error) {
 	id, err := parseID(in.ID)
 	if err != nil {
 		return docInfo{}, err
 	}
-	if in.Title == nil && in.Content == nil && in.Tags == nil && in.Type == nil && in.Owner == nil && in.ReviewDue == nil && in.Origins == nil {
+	if in.Title == nil && in.Content == nil && len(in.Edits) == 0 && in.Tags == nil && in.Type == nil && in.Owner == nil && in.ReviewDue == nil && in.Origins == nil {
 		return docInfo{}, userErr("Nothing to change was passed.")
 	}
 	p := docs.UpdateParams{ID: id, Title: in.Title, Content: in.Content, Tags: in.Tags, ExpectedVersion: in.ExpectedVersion}
+	for _, e := range in.Edits {
+		p.Edits = append(p.Edits, docs.Edit{Old: e.OldText, New: e.NewText})
+	}
 	if in.Type != nil {
 		t, err := parseType(*in.Type)
 		if err != nil {

@@ -21,6 +21,7 @@ import (
 	"github.com/behringer24/atrium-tablinum/internal/allowlist"
 	"github.com/behringer24/atrium-tablinum/internal/audit"
 	"github.com/behringer24/atrium-tablinum/internal/authz"
+	"github.com/behringer24/atrium-tablinum/internal/collections"
 	"github.com/behringer24/atrium-tablinum/internal/docs"
 	"github.com/behringer24/atrium-tablinum/internal/edition"
 	"github.com/behringer24/atrium-tablinum/internal/embed"
@@ -30,6 +31,7 @@ import (
 	"github.com/behringer24/atrium-tablinum/internal/notify"
 	"github.com/behringer24/atrium-tablinum/internal/quota"
 	"github.com/behringer24/atrium-tablinum/internal/reembed"
+	"github.com/behringer24/atrium-tablinum/internal/relations"
 	"github.com/behringer24/atrium-tablinum/internal/search"
 	"github.com/behringer24/atrium-tablinum/internal/share"
 	"github.com/behringer24/atrium-tablinum/internal/skills"
@@ -81,6 +83,10 @@ type Deps struct {
 	Docs   *docs.Store
 	// Skills serves the skill tools; nil = no skill registry.
 	Skills *skills.Store
+	// Collections serves the collection tools; nil = no collections.
+	Collections *collections.Store
+	// Relations serves the relation tools and the relations in the export of a space; nil = no relations.
+	Relations *relations.Store
 	// Edition is the edition of the running build, shown by server_info; nil = Community.
 	Edition edition.Running
 	// Quota serves admin_quotas and the usage shown to space admins; nil = not managed.
@@ -138,6 +144,8 @@ type Server struct {
 	// running at once.
 	exports     *exportLinks
 	exportSlots chan struct{}
+	// collExports keeps what the open links of export_objects export.
+	collExports *pendingExports
 
 	// deniedAt remembers when a refusal was last audited (see denied).
 	deniedMu sync.Mutex
@@ -153,7 +161,7 @@ type Server struct {
 func New(d Deps, set Settings) *Server {
 	s := &Server{Deps: d, set: set, limiter: newLimiter(set.WritesPerMinute, time.Minute), reads: newLimiter(set.ReadsPerMinute, time.Minute),
 		svcLimiter: newLimiter(set.ServiceWritesPerMinute, time.Minute),
-		exports:    newExportLinks(), exportSlots: make(chan struct{}, maxParallelExports)}
+		exports:    newExportLinks(), exportSlots: make(chan struct{}, maxParallelExports), collExports: newPendingExports()}
 	short, org := s.set.ShortName, s.set.OrganizationName
 	if short == "" {
 		short = s.set.ProductName
@@ -244,7 +252,7 @@ func (s *Server) serverFor(r *http.Request) *mcp.Server {
 	cur, err := s.teamSpacesAtLeast(r.Context(), a, authz.Curator)
 	s.registerCuratorTools(ms, err == nil && len(cur) > 0)
 	admin, err := s.adminSpaces(r.Context(), a)
-	s.registerSpaceAdminTools(ms, err == nil && len(admin) > 0)
+	s.registerSpaceAdminTools(ms, (err == nil && len(admin) > 0) || s.managesCollection(r.Context(), a))
 	if u.InstanceAdmin {
 		s.registerInstanceAdminTools(ms)
 	}
@@ -350,9 +358,28 @@ func (s *Server) allowed(ctx context.Context, min tier, a docs.Actor) bool {
 		return err == nil && len(cur) > 0
 	case tierSpaceAdmin:
 		admin, err := s.adminSpaces(ctx, a)
-		return err == nil && len(admin) > 0
+		return (err == nil && len(admin) > 0) || s.managesCollection(ctx, a)
 	}
 	return true
+}
+
+// managesCollection says whether the caller administers a collection of a team space. Where the edition gives a
+// collection members of its own, its admins need not administer the space and manage those members with the
+// tools of space admins, which then find only that collection.
+func (s *Server) managesCollection(ctx context.Context, a docs.Actor) bool {
+	if s.Collections == nil || !a.Roles.Any(authz.Admin) {
+		return false
+	}
+	list, err := s.Collections.Visible(ctx, a, false)
+	if err != nil {
+		return false
+	}
+	for _, c := range list {
+		if !c.Personal && collections.CanManage(a, c) {
+			return true
+		}
+	}
+	return false
 }
 
 // adminSpaces lists the team spaces the actor administers (all of them for instance
@@ -391,12 +418,14 @@ func translate(tool string, err error) error {
 	case errors.Is(err, docs.ErrNotFound), errors.Is(err, spaces.ErrNotFound), errors.Is(err, users.ErrNotFound), errors.Is(err, skills.ErrNotFound):
 		return errors.New("not found")
 	case errors.Is(err, docs.ErrForbidden), errors.Is(err, docs.ErrQuota), errors.Is(err, docs.ErrConflict),
+		errors.Is(err, collections.ErrInvalid), errors.Is(err, collections.ErrUploadGone),
 		errors.Is(err, docs.ErrNeedsApproval), errors.Is(err, docs.ErrOwnDraft), errors.Is(err, docs.ErrRule), errors.Is(err, docs.ErrManaged), errors.Is(err, ingest.ErrInvalid), errors.Is(err, ingest.ErrTooLarge),
 		errors.Is(err, search.ErrInvalid), errors.Is(err, errUser), errors.Is(err, errNoPermission),
 		errors.Is(err, spaces.ErrInvalid), errors.Is(err, spaces.ErrSlugTaken), errors.Is(err, spaces.ErrNotTeam),
 		errors.Is(err, users.ErrGroupExists), errors.Is(err, users.ErrGroupReadOnly), errors.Is(err, users.ErrBootstrap),
 		errors.Is(err, skills.ErrForbidden), errors.Is(err, skills.ErrInvalid), errors.Is(err, skills.ErrState), errors.Is(err, skills.ErrOwnVersion), errors.Is(err, skills.ErrTampered), errors.Is(err, skills.ErrArchived), errors.Is(err, skills.ErrQuota), errors.Is(err, skills.ErrChanged), errors.Is(err, skills.ErrNameTaken), errors.Is(err, users.ErrUserLimit),
-		errors.Is(err, share.ErrDisabled), errors.Is(err, share.ErrSelf), errors.Is(err, share.ErrUndeliverable):
+		errors.Is(err, share.ErrDisabled), errors.Is(err, share.ErrSelf), errors.Is(err, share.ErrUndeliverable),
+		errors.Is(err, relations.ErrInvalid), errors.Is(err, relations.ErrForbidden), errors.Is(err, relations.ErrNotFound):
 		return err
 	}
 	slog.Error("Tool error", "tool", tool, "error", err)

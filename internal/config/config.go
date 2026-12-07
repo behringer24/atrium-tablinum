@@ -33,6 +33,8 @@ type Config struct {
 	Tools     Tools     `yaml:"tools"`
 	Skills    Skills    `yaml:"skills"`
 	Sharing   Sharing   `yaml:"sharing"`
+	// Collections are the limits and switches of collections (typed records, docs/collections.md).
+	Collections Collections `yaml:"collections"`
 	// Notifications are the connections that notices go through; off by default.
 	Notifications Notifications `yaml:"notifications"`
 	// License is opaque here: only the edition that supports a licence knows its keys (internal/edition).
@@ -255,6 +257,49 @@ type Tools struct {
 	Descriptions map[string]string `yaml:"descriptions"`
 }
 
+// Collections holds the limits of collections. The counts per space are defaults that an instance
+// admin overrides at runtime with admin_quotas; the rest applies to every call. 0 = unlimited where
+// a count is meant.
+type Collections struct {
+	PersonalMaxCollections int   `yaml:"personal_max_collections"`
+	PersonalMaxObjects     int   `yaml:"personal_max_objects"`
+	PersonalMaxBytes       int64 `yaml:"personal_max_bytes"`
+	TeamMaxCollections     int   `yaml:"team_max_collections"`
+	TeamMaxObjects         int   `yaml:"team_max_objects"`
+	TeamMaxBytes           int64 `yaml:"team_max_bytes"`
+	// AllowIBANFields lets a space admin mark a field whose values may be IBANs (bank details of
+	// partners, for example). Off by default: every other field, and every entry, keeps refusing them.
+	AllowIBANFields bool `yaml:"allow_iban_fields"`
+	// MaxUploadBytes limits one file sent to a one-time upload link, MaxPartBytes one part of CSV sent
+	// through the chat, MaxImportRows the rows of one import.
+	MaxUploadBytes int64 `yaml:"max_upload_bytes"`
+	MaxPartBytes   int   `yaml:"max_part_bytes"`
+	MaxImportRows  int   `yaml:"max_import_rows"`
+	// UploadLinkTTL is how long an upload link works; ImportTTL how long an import that was not
+	// committed is kept.
+	UploadLinkTTL time.Duration `yaml:"upload_link_ttl"`
+	ImportTTL     time.Duration `yaml:"import_ttl"`
+	// MaxPageSize, MaxGroups and QueryTimeout limit one query.
+	MaxPageSize  int           `yaml:"max_page_size"`
+	MaxGroups    int           `yaml:"max_groups"`
+	QueryTimeout time.Duration `yaml:"query_timeout"`
+	// ExportTimeout limits one export of records (export_objects), which reads them all at once.
+	ExportTimeout time.Duration `yaml:"export_timeout"`
+	// UndoDays is how long the state before a schema change is kept so that the change can be undone.
+	UndoDays int `yaml:"undo_days"`
+	// MaxFieldIndexes is the most indexes on fields an admin may set on one collection (0 = none, and
+	// no hints); MaxFieldIndexesTotal those of all collections together (0 = no limit).
+	MaxFieldIndexes      int `yaml:"max_field_indexes"`
+	MaxFieldIndexesTotal int `yaml:"max_field_indexes_total"`
+	// A query slower than SlowQuery (or one that hit QueryTimeout) that sorts by a field without an
+	// index, or whose range comparison on one picks out at most one in ten records, is counted; once a
+	// collection holds IndexHintMinRecords records and IndexHintMinQueries such queries of one field
+	// were counted in 14 days, its admins get the hint that an index on the field would pay off.
+	SlowQuery           time.Duration `yaml:"slow_query"`
+	IndexHintMinRecords int           `yaml:"index_hint_min_records"`
+	IndexHintMinQueries int           `yaml:"index_hint_min_queries"`
+}
+
 // Defaults returns the configuration used for every field the YAML leaves out.
 func Defaults() Config {
 	return Config{
@@ -292,6 +337,15 @@ func Defaults() Config {
 		},
 		Skills:  Skills{PersonalMaxSkills: 50, PersonalMaxBytes: 5 << 20, MaxVersionsPerSkill: 100, TeamMaxSkills: 300, TeamMaxBytes: 50 << 20},
 		Sharing: Sharing{MaxPendingPerRecipient: 20, MaxPendingPerSender: 3},
+		Collections: Collections{
+			PersonalMaxCollections: 10, PersonalMaxObjects: 50000, PersonalMaxBytes: 50 << 20,
+			TeamMaxCollections: 50, TeamMaxObjects: 1000000, TeamMaxBytes: 1 << 30,
+			MaxUploadBytes: 100 << 20, MaxPartBytes: 1 << 20, MaxImportRows: 500000,
+			UploadLinkTTL: 15 * time.Minute, ImportTTL: 24 * time.Hour,
+			MaxPageSize: 1000, MaxGroups: 10000, QueryTimeout: 15 * time.Second, ExportTimeout: 30 * time.Minute, UndoDays: 14,
+			MaxFieldIndexes: 5, MaxFieldIndexesTotal: 100,
+			SlowQuery: time.Second, IndexHintMinRecords: 10000, IndexHintMinQueries: 5,
+		},
 		Policy: Policy{
 			DuplicateThreshold:              0.90,
 			MaxDocumentBytes:                200000,
@@ -372,6 +426,18 @@ func (c *Config) Validate() error {
 	}
 	if c.Skills.PersonalMaxSkills < 0 || c.Skills.PersonalMaxBytes < 0 || c.Skills.MaxVersionsPerSkill < 0 || c.Skills.TeamMaxSkills < 0 || c.Skills.TeamMaxBytes < 0 || c.Spaces.Team.MaxDocuments < 0 || c.Spaces.Team.MaxBytes < 0 {
 		add("skills quotas must not be negative (0 = unlimited)")
+	}
+	if cl := c.Collections; cl.PersonalMaxCollections < 0 || cl.PersonalMaxObjects < 0 || cl.PersonalMaxBytes < 0 ||
+		cl.TeamMaxCollections < 0 || cl.TeamMaxObjects < 0 || cl.TeamMaxBytes < 0 {
+		add("collections quotas must not be negative (0 = unlimited)")
+	}
+	if cl := c.Collections; cl.MaxUploadBytes < 1 || cl.MaxPartBytes < 1 || cl.MaxImportRows < 1 || cl.UploadLinkTTL < time.Minute ||
+		cl.ImportTTL < time.Hour || cl.MaxPageSize < 1 || cl.MaxGroups < 1 || cl.QueryTimeout < time.Second || cl.ExportTimeout < time.Minute || cl.UndoDays < 0 {
+		add("collections: max_upload_bytes, max_part_bytes, max_import_rows, max_page_size and max_groups must be positive, upload_link_ttl at least 1m, import_ttl at least 1h, query_timeout at least 1s, export_timeout at least 1m, undo_days 0 or more")
+	}
+	if cl := c.Collections; cl.MaxFieldIndexes < 0 || cl.MaxFieldIndexesTotal < 0 || cl.SlowQuery < 100*time.Millisecond ||
+		cl.IndexHintMinRecords < 1 || cl.IndexHintMinQueries < 1 {
+		add("collections: max_field_indexes and max_field_indexes_total must not be negative, slow_query must be at least 100ms, index_hint_min_records and index_hint_min_queries at least 1")
 	}
 	switch c.Instance.LogLevel {
 	case "", "debug", "info", "warn", "error":

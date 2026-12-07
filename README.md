@@ -38,6 +38,8 @@ Sending an entry or a skill to a colleague's personal space, where the recipient
 
 Notifications by mail and web hook (Slack and others) when a draft waits, was approved or returned, a health check changes, or a role or the instance admin right changes, and a daily report with the figures of the last 24 hours for instance admins, space admins and curators (off by default): [docs/design/notifications.md](docs/design/notifications.md) and the [instance admin guide](docs/user/05-instance-admin.md#notifications).
 
+Collections of structured records (partners, products, contracts, inventory) next to the entries, with typed fields, keys, exact filters, counts and sums, CSV imports through the chat or a one-time upload link, exports as CSV, JSON or ZIP through a one-time download link, and schema changes that migrate the records after a dry run: [docs/collections.md](docs/collections.md). Relations link records, collections and entries with a type (a contact of a customer, an entry that describes a product), read from both ends and visible only to those who may read both: [docs/relations.md](docs/relations.md).
+
 Company-wide skills (approved working instructions for assistants) with their own review and immutable versions: [docs/skills.md](docs/skills.md). Two skills for filing sources and checking spaces ship with Atrium, to be installed and reviewed by each organisation: [skills/README.md](skills/README.md).
 
 ## Development

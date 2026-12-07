@@ -17,10 +17,12 @@ import (
 
 	"github.com/behringer24/atrium-tablinum/internal/authz"
 	"github.com/behringer24/atrium-tablinum/internal/chunk"
+	"github.com/behringer24/atrium-tablinum/internal/collections"
 	"github.com/behringer24/atrium-tablinum/internal/dbtest"
 	"github.com/behringer24/atrium-tablinum/internal/docs"
 	"github.com/behringer24/atrium-tablinum/internal/ingest"
 	"github.com/behringer24/atrium-tablinum/internal/quota"
+	"github.com/behringer24/atrium-tablinum/internal/relations"
 	"github.com/behringer24/atrium-tablinum/internal/search"
 	"github.com/behringer24/atrium-tablinum/internal/share"
 	"github.com/behringer24/atrium-tablinum/internal/skills"
@@ -139,14 +141,15 @@ func (fakeEmbedder) Embed(_ context.Context, texts []string) ([][]float32, error
 }
 
 type env struct {
-	ctx    context.Context
-	srv    *Server
-	users  *users.Store
-	spaces *spaces.Store
-	quota  *quota.Store
-	http   *httptest.Server
-	export *httptest.Server  // the skill export route
-	tokens map[string]string // token -> email
+	ctx     context.Context
+	srv     *Server
+	users   *users.Store
+	spaces  *spaces.Store
+	quota   *quota.Store
+	http    *httptest.Server
+	export  *httptest.Server  // the skill export route
+	uploads *httptest.Server  // the upload links of import_objects
+	tokens  map[string]string // token -> email
 	// svcTokens are the tokens of service accounts, which a test adds directly (token -> account and name).
 	svcTokens map[string]svcToken
 }
@@ -177,7 +180,8 @@ func setupSharing(t *testing.T, writesPerMinute int, shareOpt share.Options) *en
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.srv = New(Deps{Users: e.users, Spaces: e.spaces, Docs: ds, Skills: skills.New(pool, e.spaces, skills.Options{Quota: e.quota, Share: shareOpt}), Quota: e.quota, Search: sr, Checker: checker, Pool: pool, EmbeddingModel: "fake", EmbeddingDimensions: dbtest.Dimensions,
+	cols := collections.New(pool, e.spaces, ds, e.quota, collections.Options{UndoDays: 14})
+	e.srv = New(Deps{Users: e.users, Spaces: e.spaces, Docs: ds, Skills: skills.New(pool, e.spaces, skills.Options{Quota: e.quota, Share: shareOpt}), Collections: cols, Relations: relations.New(pool, e.spaces, cols), Quota: e.quota, Search: sr, Checker: checker, Pool: pool, EmbeddingModel: "fake", EmbeddingDimensions: dbtest.Dimensions,
 		Health: []HealthCheck{{Name: "database", Check: func(ctx context.Context) (string, error) { return "", pool.Ping(ctx) }}}},
 		Settings{ProductName: "Atrium Tablinum", ShortName: "Atrium", OrganizationName: "Test", HandoffTTLDays: 14, WritesPerMinute: writesPerMinute, SharingEnabled: shareOpt.Enabled})
 
@@ -206,6 +210,10 @@ func setupSharing(t *testing.T, writesPerMinute int, shareOpt share.Options) *en
 	exportMux.Handle("GET /skills/export/{space}/{name}", e.srv.SkillExportHandler(verifier, ""))
 	e.export = httptest.NewServer(exportMux)
 	t.Cleanup(e.export.Close)
+	importMux := http.NewServeMux()
+	importMux.Handle("POST /import/{token}", e.srv.ImportHandler())
+	e.uploads = httptest.NewServer(importMux)
+	t.Cleanup(e.uploads.Close)
 	return e
 }
 

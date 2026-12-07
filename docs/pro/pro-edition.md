@@ -1,6 +1,6 @@
 # Atrium Pro: licence, guided offboarding, content separation, spaces in a hierarchy and connecting other systems
 
-This guide is for the **instance admins** (and, for two sections, the space admins) of an organisation that runs the **Pro** edition. It covers what the Community edition does not have: installing and renewing a licence, the guided offboarding, the separation of content from operations, spaces below other spaces and connecting other systems (service accounts, tokens and the Git sync, in [their own guide](service-accounts.md)). Everything else works as described in the [instance admin guide](../user/05-instance-admin.md) and the other guides. Which edition has what is listed in [Editions](../licensing.md).
+This guide is for the **instance admins** (and, for two sections, the space admins) of an organisation that runs the **Pro** edition. It covers what the Community edition does not have: installing and renewing a licence, the guided offboarding, the separation of content from operations, spaces below other spaces, collections with members of their own and connecting other systems (service accounts, tokens and the Git sync, in [their own guide](service-accounts.md)). Everything else works as described in the [instance admin guide](../user/05-instance-admin.md) and the other guides. Which edition has what is listed in [Editions](../licensing.md).
 
 The Pro edition is the official image. Until a licence is installed it behaves exactly like Community (up to 8 active accounts), so you can install the image first and add the licence when you have it.
 
@@ -14,6 +14,7 @@ The Pro edition is the official image. Until a licence is installed it behaves e
 - [Guided offboarding](#guided-offboarding)
 - [Separating content from operations](#separating-content-from-operations)
 - [Spaces below other spaces](#spaces-below-other-spaces)
+- [Collections with members of their own](#collections-with-members-of-their-own)
 - [Choosing what you are told](#choosing-what-you-are-told)
 - [FAQ](#faq)
 
@@ -30,7 +31,7 @@ A licence is one line of text that starts with `atrium-license-v1.`. You receive
 
 *Licences with a maintenance date.* An older licence covers every build of a release line released on or before its `maintenance_until`, for ever; a newer line needs a licence with a later date.
 
-**Nothing is ever blocked.** In every state other than `valid` the instance runs as Community. Content stays readable and exportable, and no account is locked. Two things differ: spaces that were arranged below each other keep their arrangement and their rights, see [Spaces below other spaces](#spaces-below-other-spaces), and service accounts keep their tokens until each expires, see [Connecting other systems](service-accounts.md#when-the-licence-ends).
+**Nothing is ever blocked.** In every state other than `valid` the instance runs as Community. Content stays readable and exportable, and no account is locked. Two things differ: spaces that were arranged below each other and collections with members of their own keep their arrangement and their rights, see [Spaces below other spaces](#spaces-below-other-spaces) and [Collections](#collections-with-members-of-their-own), and service accounts keep their tokens until each expires, see [Connecting other systems](service-accounts.md#when-the-licence-ends).
 
 ## Looking at the licence
 
@@ -81,8 +82,8 @@ The Pro feature `offboarding` leads through what happens after somebody leaves. 
 
 *"Transfer the personal space of anna@example.com."* (`admin_transfer_personal_space`, after confirmation). It works only for **locked** accounts. Two modes:
 
-- **`mode=space`** turns the personal space into a **team space** (you give slug, name and description and the members, for example the supervisor as `admin` and the successor as `curator`). Entries keep their IDs and version history. The successor needs `curator` because authors can only change and move their own entries. The members review, move or delete; afterwards archive the space with `admin_archive_space`. **Skills the owner had released alone are blocked** at this point, because nobody reviewed them: a space admin lifts a block (`unblock_skill`) and a curator releases the version again. Like every team space, it is visible to instance admins.
-- **`mode=merge`** moves all entries into the **personal space of a successor** (`target_email`), who then owns them like their own. Their quota applies; if it does not suffice, nothing is moved. You cannot merge into your own space (four-eyes principle). **Skills are not carried over**: they stay in the old personal space and are deleted with it. Use `mode=space` if skills must survive.
+- **`mode=space`** turns the personal space into a **team space** (you give slug, name and description and the members, for example the supervisor as `admin` and the successor as `curator`). Entries keep their IDs and version history. The successor needs `curator` because authors can only change and move their own entries. The members review, move or delete; afterwards archive the space with `admin_archive_space`. **Skills the owner had released alone are blocked** at this point, because nobody reviewed them: a space admin lifts a block (`unblock_skill`) and a curator releases the version again. The **collections** of the space become collections of the team space and take over its members. Like every team space, it is visible to instance admins.
+- **`mode=merge`** moves all entries and **collections** (with their records) into the **personal space of a successor** (`target_email`), who then owns them like their own. Their quota applies, the limits for collections and records included; if it does not suffice, nothing is moved. You cannot merge into your own space (four-eyes principle). **Skills are not carried over**: they stay in the old personal space and are deleted with it. Use `mode=space` if skills must survive.
 
 The transfer is audited with account, mode and count, never with titles or contents. Carry it out against the employee's will only when documented, preferably with a second person, and agree the procedure with your data protection officer and, where applicable, the works council.
 
@@ -158,6 +159,21 @@ What else to know:
 
 An arrangement that exists keeps working, and nobody loses access on the day the licence ends: the spaces stay below each other and the rights stay as they are. Without the feature in the licence only changes that **narrow** rights are possible: taking a space out of the tree and switching the inheritance off. Putting a space below another one, moving it, and switching the inheritance on need the feature again. `admin_space_parent` tells whether your licence includes it, and a new licence lifts the restriction at once. Nothing is deleted.
 
+## Collections with members of their own
+
+In every edition a collection ([structured records](../collections.md)) has the members and roles of the space it belongs to. With the feature `space_hierarchy` a collection of a team space behaves like a space below its space: it takes over the members of the space and can have **members of its own**, with the same rule, **the nearest entry wins**.
+
+- *"Make paul@example.com author of the collection Salaries."* (`space_add_member` with the name of the collection) gives a person or a group a role in the collection. A reader of the space can be author of one collection, and somebody who is not in the space can be reader of one collection without seeing the space. `space_members` with the collection lists its own members and, as `inherited_members`, what it takes over from the space; `space_remove_member` takes an entry back.
+- **Who manages it** is decided by the admin role in the collection: the admins of the space while it takes over the members, and everybody who is admin of the collection itself. An admin of a collection manages it (settings, schema, archiving, its own members) without administering the space.
+- **Closing a collection.** *"Only the members of the collection should see Salaries."* (`admin_space_parent`, action `set`, `space` = the collection, `inherit_members=false`, after confirmation) closes it to the members of the space, its admins and its default role included: then only its own members and instance admins have access (instance admins only as members when the content separation is on). Because the admins of the space lose access as well, the collection needs an admin of its own first. *"Open Salaries to the members of HR again."* (`inherit_members=true`) needs the admin right in the space and in the collection, or the instance admin right.
+- A collection **always stays in its space**: `admin_space_parent` changes only its inheritance. Action `get` with the collection shows its space, its level and whether it inherits.
+- The **rights report** lists under each team space the collections with members of their own or closed to the space, and points out a closed collection without an admin of its own. Every change is in the audit log (`space_add_member`, `space_remove_member`, `admin_space_parent_set`).
+- Collections in personal spaces never take part: they belong to the owner alone.
+
+### When the licence ends
+
+Members of its own and a closed collection stay as they are: nobody loses access on the day the licence ends. Without the feature the members of a collection can be listed and removed, not added or changed, and a collection can be closed, not opened again. A new licence lifts the restriction at once.
+
 ## Choosing what you are told
 
 With the feature `personal_notifications` every person can switch notices off **for themselves**. Without it everybody is told as their role says. The tool is `my_notifications`; every user has it, it needs no confirmation and a choice can be undone at once.
@@ -193,6 +209,8 @@ Choices that exist stay in force, so nobody is flooded on the day the licence en
 **Can management read everything without running the system, or IT run it without reading everything?** Yes, with the feature `content_separation`: see [Separating content from operations](#separating-content-from-operations).
 
 **Can I give somebody access to one sub-space only?** Yes. Enter them in that space and nowhere above it: they see it and not the spaces above.
+
+**Can a colleague look after one collection without being admin of the whole space?** Yes, with the feature `space_hierarchy`: make them admin of the collection (`space_add_member` with its name). They manage that collection and its own members, nothing else of the space.
 
 **Can I keep one member of the space above out of a space below?** Not by name: there are no deny entries. Switch the inheritance off for that space and enter the people who belong there, or give the person a lower role there with an entry of their own.
 
