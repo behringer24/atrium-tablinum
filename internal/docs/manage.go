@@ -75,7 +75,7 @@ func (s *Store) Move(ctx context.Context, a Actor, p MoveParams) (Document, erro
 	version := locked.Version + 1
 	// Chunks carry no space; search and visibility follow documents.space_id. A personal space has
 	// no responsible person: its owner answers for everything in it.
-	if _, err := tx.Exec(ctx, `UPDATE documents SET space_id = $2, status = $3, review_note = NULL,
+	if _, err := tx.Exec(ctx, `UPDATE documents SET space_id = $2, status = $3, review_note = NULL, replaces = NULL,
 		version = $4, updated_at = now(), updated_by = $5, owner_id = CASE WHEN $6 THEN NULL ELSE owner_id END WHERE id = $1`,
 		p.ID, dst.ID, status, version, a.User.ID, dst.Type == "personal"); err != nil {
 		return Document{}, err

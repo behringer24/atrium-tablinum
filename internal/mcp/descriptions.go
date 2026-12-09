@@ -48,7 +48,10 @@ var defaultDescriptions = map[string]string{
 		`documentation (default), recommendation or experience. owner (e-mail of the responsible person) and review_due (review date) only when the user names them. ` +
 		`origins lists the originals the knowledge comes from (ref of the form scheme://..., optional title, read_at, sha256 of the text taken over): ` +
 		`pass them when you took the content from a file or page, so that readers can find and check the source. Atrium stores only the references, never the files; ` +
-		`the entry itself is the lasting copy of the knowledge.`,
+		`the entry itself is the lasting copy of the knowledge. ` +
+		`replaces (IDs of approved entries of the same space, up to 20) turns the entry into a summary that replaces them: ONLY when the user asks to summarise or merge entries. ` +
+		`The first call stores nothing and lists the entries (result replace_confirm_needed): show them, ask whether they are summed up completely, then call again with confirm_replace=true. ` +
+		`The sources are archived with the summary (restorable) and linked by derived_from; whoever may not archive them all stores the summary as a draft, and a curator archives them when approving it.`,
 
 	"search_knowledge": `Searches the "{{.ProductName}}" knowledge store (all spaces the user can access, including their personal space). ` +
 		`Call it when a question might concern company-specific knowledge or knowledge the user filed earlier, ` +
@@ -366,7 +369,9 @@ var defaultDescriptions = map[string]string{
 		`in both directions (direction=out: those that start here, in: those that end here). Use it to answer exactly what belongs to something ` +
 		`(the contacts and contracts of a customer, the entries that describe a record) instead of guessing by similarity; name a record by its id ` +
 		`or by collection and key. Each relation names the other end with kind, id and title: read it with get_knowledge or query_objects (ids) ` +
-		`before you rely on it. You see only relations whose two ends you may read; never claim a relation that is not listed.`,
+		`before you rely on it. You see only relations whose two ends you may read; never claim a relation that is not listed. ` +
+		`The type derived_from (a summary was derived from the entries it replaced) is written by Atrium when an entry is stored with replaces; ` +
+		`those who may restore an archived source see it from the summary.`,
 
 	"manage_relations": `Adds or removes relations between entries, records and collections, up to 100 per call, all or none. ` +
 		`Types: belongs_to (part or member of), contact_of (person to talk to about), contract_of (contract or agreement about), ` +

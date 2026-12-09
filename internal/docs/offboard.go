@@ -68,7 +68,7 @@ FROM documents WHERE space_id = $1 AND kind = 'knowledge' AND status <> 'archive
 	// Chunks carry no space; search and visibility follow documents.space_id.
 	tag, err := tx.Exec(ctx, `
 WITH moved AS (
-  UPDATE documents SET space_id = $2, version = version + 1, review_note = NULL, updated_at = now(), updated_by = $3
+  UPDATE documents SET space_id = $2, version = version + 1, review_note = NULL, replaces = NULL, updated_at = now(), updated_by = $3
   WHERE space_id = $1 AND kind = 'knowledge'
   RETURNING id, version, title, content, tags, status, knowledge_type)
 INSERT INTO document_versions (document_id, version, space_id, title, content, tags, status, changed_by, knowledge_type)

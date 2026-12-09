@@ -25,7 +25,7 @@ Collections hold facts, entries hold experience and decisions, and a search find
 
 - A **fixed list** in the code (`internal/relations/types.go`): `belongs_to`, `contact_of`, `contract_of`, `describes`, `evidence_for`, `related_to`, each with a label and an inverse label, `related_to` symmetric. *Confirmed 2026-12-06.* A fixed list means the same in every instance and every assistant; types of an organisation's own can follow when the need is clear.
 - Every type is allowed between every pair of kinds. Limiting types to kinds (only entries `describe`) would refuse uses nobody foresaw and protects nothing.
-- `derived_from` (an entry that summarises and replaces others) will be a type written by the server, not by users. *Confirmed 2026-12-06.*
+- `derived_from` (an entry that summarises and replaces others) is a type written by the server, not by users: `store_knowledge` with `replaces` writes it, `manage_relations` refuses to add or remove it. *Confirmed 2026-12-06, built 2026-12-09.* The archived source stays visible as the target of this relation, from the summary, to those who may restore it; otherwise the archive would hide the very trace a summary leaves. Only entries of the same space can be replaced.
 
 ### Rights
 

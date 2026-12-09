@@ -56,6 +56,8 @@ What Atrium does when you file:
 
 Say *"as a draft"* if you want a curator to check it first even though the space does not require it, for example when you write about a subject outside your area.
 
+**Summarising several entries into one.** *"Summarise the three entries about the hotel limits into one and replace them."* The assistant writes the summary and asks you to confirm which entries it replaces (`store_knowledge` with `replaces`, up to 20 entries of the **same space**). With your confirmation the summary is saved and the entries are archived in one step; they stay restorable, and the relation `derived_from` remembers them. If you may not archive all of them (they are a colleague's, or the space needs approval), the summary is a draft and a curator archives the entries when approving it.
+
 ## Writing good entries
 
 Assistants will quote your entries to colleagues who never saw the chat that produced them. Write for that reader.
@@ -182,6 +184,7 @@ Every value is checked like the text of an entry: passwords, keys, tokens, card 
 A **relation** states that one thing belongs to another: a contact to a customer, a contract to a partner, an entry to the record it describes. Your colleagues' assistants read it from both ends (*"What belongs to the partner P-10042?"*) and get an exact answer instead of search hits. Details are in [Relations](../relations.md).
 
 - **Ask in your own words:** *"Link the contact Anna Alpha in the collection contacts to the partner P-10042 in business-partners as contact_of."* or *"Mark my entry 'Visit notes Alpha' as describing the partner P-10042."* (`manage_relations` with `add`). The assistant names records by their collection and key, entries by their ID, and can add up to 100 relations at once.
+- **Written by Atrium:** the type `derived_from` (a summary and the entries it replaced) is set when you save a summary with `replaces`; you cannot add or remove it yourself.
 - **Types:** `belongs_to` (part or member of), `contact_of` (person to talk to about), `contract_of` (contract or agreement about), `describes` (explains or assesses), `evidence_for` (supports a statement or decision), `related_to` (belong together, no direction). The direction matters: the relation starts at the thing that is the contact, the contract, the description.
 - **Where a relation may start:** at your own entries, and at records of collections you may write. Curators link every entry of their space. In a space with mandatory approval only its curators and admins link entries, because a relation has no draft. The other end only needs to be something you can read, also in another team space.
 - **Personal stays personal:** a relation may start in your personal space and point to other things there or to team content you can read; only you see it. Nothing outside your personal space points into it.

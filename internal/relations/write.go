@@ -36,6 +36,9 @@ func (l *Link) check(n int, withNote bool) (Type, error) {
 	if !ok {
 		return Type{}, fail(ErrInvalid, "link %d: %q is no relation type; the types are %s", n, l.Type, TypeNames())
 	}
+	if t.ServerOnly {
+		return Type{}, fail(ErrInvalid, "link %d: %q is written by Atrium itself when an entry is stored with replaces; the types to add are %s", n, l.Type, WritableTypeNames())
+	}
 	if !l.Source.valid() || !l.Target.valid() {
 		return Type{}, fail(ErrInvalid, "link %d: name both ends, each as an entry, a record or a collection", n)
 	}
@@ -92,7 +95,7 @@ func scanRows(rows pgx.Rows) ([]row, error) {
 }
 
 func (r *resolver) relation(x row) Relation {
-	return Relation{ID: x.id, Type: x.link.Type, Source: r.get(x.link.Source).Ref, Target: r.get(x.link.Target).Ref,
+	return Relation{ID: x.id, Type: x.link.Type, Source: r.endOf(x, x.link.Source).Ref, Target: r.endOf(x, x.link.Target).Ref,
 		Note: x.link.Note, CreatedBy: x.createdBy, CreatedAt: x.createdAt}
 }
 
@@ -360,6 +363,11 @@ func (s *Store) Remove(ctx context.Context, a docs.Actor, ids []uuid.UUID, links
 			if !seen[x.id] {
 				seen[x.id] = true
 				found = append(found, *x)
+			}
+		}
+		for _, x := range found {
+			if t, ok := lookupType(x.link.Type); ok && t.ServerOnly {
+				return fail(ErrInvalid, "the relation %s is a %s relation, which Atrium writes itself; it goes away with the entries it connects", x.id, x.link.Type)
 			}
 		}
 		var eps []Endpoint

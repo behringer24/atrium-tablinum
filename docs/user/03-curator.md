@@ -64,6 +64,8 @@ What to check:
 
 Good return notes are specific, short and say what would make it approvable. The note is deleted when the author resubmits; the audit log keeps only the decision.
 
+**Summaries.** A draft may be a summary that replaces other entries of the space (*store_knowledge* with `replaces`). Your assistant tells you which ones before you confirm: approving the draft archives them (restorable, with the relation `derived_from`). An entry that was changed since the summary was written is left alone. Check that the summary really contains what the sources said before you approve.
+
 Every review increases the entry's version. The audit log records approvals and returns (without the note).
 
 ### Curators and their own drafts
