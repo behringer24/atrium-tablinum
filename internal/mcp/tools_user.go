@@ -311,6 +311,9 @@ type storeIn struct {
 	// ReviewDue is a date so that an assistant cannot pass a relative phrase.
 	ReviewDue string     `json:"review_due,omitempty" jsonschema:"Optional: date (YYYY-MM-DD) by which the entry should be reviewed"`
 	Origins   []originIO `json:"origins,omitempty" jsonschema:"Optional: references to the original documents the knowledge was taken from (up to 10). Atrium stores only the references, never the files"`
+	// Replaces turns the entry into a summary of existing ones.
+	Replaces       []string `json:"replaces,omitempty" jsonschema:"Optional: IDs of approved entries of the same space that this entry sums up and replaces (up to 20). Only when the user asks to summarise or merge entries; the first call stores nothing and lists them"`
+	ConfirmReplace bool     `json:"confirm_replace,omitempty" jsonschema:"true only after the user confirmed that the listed entries are archived and replaced by this one"`
 }
 
 type similarInfo struct {
@@ -328,6 +331,8 @@ type storeOut struct {
 	Status  string        `json:"status,omitempty"`
 	Similar []similarInfo `json:"similar,omitempty"`
 	Spaces  []spaceInfo   `json:"spaces,omitempty"`
+	// Replacing lists the entries a summary would replace (result "replace_confirm_needed").
+	Replacing []similarInfo `json:"replacing,omitempty"`
 }
 
 func (s *Server) storeKnowledge(ctx context.Context, c *call, in storeIn) (storeOut, error) {
@@ -387,9 +392,27 @@ func (s *Server) storeKnowledge(ctx context.Context, c *call, in storeIn) (store
 		}
 	}
 	p.Origins = originsIn(in.Origins)
+	for _, r := range in.Replaces {
+		id, err := parseID(r)
+		if err != nil {
+			return storeOut{}, err
+		}
+		p.Replaces = append(p.Replaces, id)
+	}
+	p.ConfirmReplace = in.ConfirmReplace
 	res, err := s.Docs.Store(ctx, a, p)
 	if err != nil {
 		return storeOut{}, err
+	}
+	if len(res.Replacing) > 0 {
+		out := storeOut{Result: "replace_confirm_needed",
+			Message: "A summary replaces entries: they are archived together with saving it (restorable by their author and the curators; the relation derived_from remembers them). " +
+				"Nothing was saved. Show the user the entries below and ask whether they are summed up completely and may be replaced; then call again with confirm_replace=true. " +
+				"If the user may not archive them all, or the space needs approval, the summary becomes a draft and a curator archives them when approving it."}
+		for _, d := range res.Replacing {
+			out.Replacing = append(out.Replacing, similarInfo{ID: d.ID.String(), Title: d.Title})
+		}
+		return out, nil
 	}
 	if res.Document == nil {
 		out := storeOut{Result: "similar_found",
@@ -406,6 +429,12 @@ func (s *Server) storeKnowledge(ctx context.Context, c *call, in storeIn) (store
 	msg := fmt.Sprintf("Saved in the space \"%s\".", name)
 	if res.Document.Status == "draft" {
 		msg += " The entry is a draft and is visible to others only after approval by a curator of the space (review_knowledge)."
+	}
+	switch {
+	case res.SourcesArchived > 0:
+		msg += fmt.Sprintf(" The %d entries it replaces were archived (restorable; the relation derived_from remembers them).", res.SourcesArchived)
+	case res.SourcesPending > 0:
+		msg += fmt.Sprintf(" The %d entries it replaces are archived when a curator approves the draft.", res.SourcesPending)
 	}
 	msg += indexNote(res.Document.IndexPending)
 	return storeOut{Result: "stored", Message: msg, ID: res.Document.ID.String(), Space: name, Status: res.Document.Status}, nil

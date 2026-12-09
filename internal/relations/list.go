@@ -128,9 +128,12 @@ ORDER BY r.created_at, r.id LIMIT $6`, ep.Kind, ep.ID, p.Type, after, afterID, b
 		if err := r.resolve(ctx, eps); err != nil {
 			return ListResult{}, err
 		}
+		if err := r.resolveArchivedSources(ctx, found); err != nil {
+			return ListResult{}, err
+		}
 		for i := range found {
 			x := found[i]
-			if r.get(x.link.Source) == nil || r.get(x.link.Target) == nil {
+			if r.endOf(x, x.link.Source) == nil || r.endOf(x, x.link.Target) == nil {
 				last = &found[i]
 				continue
 			}

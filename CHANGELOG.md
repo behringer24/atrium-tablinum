@@ -4,6 +4,12 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+### Upgrade notes
+- **Database migration 00027** adds the column `documents.replaces` (empty for every existing entry). Nothing changes for existing data; the down migration drops the column and with it the pending replacements of draft summaries.
+
+### Added
+- **Summarising with `replaces`** ([docs/relations.md](docs/relations.md#summarising-entries)): `store_knowledge` takes the IDs of up to 20 approved entries of the same space that the new entry sums up. The first call stores nothing and lists them (`replace_confirm_needed`); with `confirm_replace=true` the summary is saved and the sources are archived in the same transaction, each linked by a `derived_from` relation (written by the server only; `manage_relations` refuses to add or remove the type). The archived source stays visible as the target of that relation, from the summary, to its author and the curators of its space. Whoever may not archive all the sources (an author with entries of a colleague, anybody in a space with mandatory approval) stores the summary as a draft; the curator who approves it archives the sources that have not changed since, and `review_knowledge` names them in its confirmation. A summary is not stopped by a duplicate warning for its own sources. Replacing across spaces, and entries that a tool keeps up to date, are refused. Audited as `store` (with the number of sources) and one `archive` per source with the ID of the summary.
+
 ## [0.9.0] - 2026-12-07
 
 Collections: structured records next to the knowledge entries, for facts that need a complete answer rather than the best hits. Relations link records, collections and entries.

@@ -233,7 +233,7 @@ code{font-family:var(--f-mono); font-size:11.5px; background:var(--surface-2); b
 /*DATA-START*/
 // Highest migration version this page describes. tools/docs/check-data-model.mjs compares it,
 // and the tables, columns, types, foreign keys and indexes below, with the migrations.
-const SCHEMA_VERSION = 26;
+const SCHEMA_VERSION = 27;
 
 const AREAS = [
   {id:"users", name:"Users & groups", h:214},
@@ -411,7 +411,8 @@ const TABLES = [
   {n:"owner_id", t:"uuid", m:11, fk:{t:"users", c:"id", del:"NO ACTION"}},
   {n:"origins", t:"jsonb", nn:1, d:"'[]'", m:16, chk:"jsonb_typeof(origins) = 'array'"},
   {n:"sync_key", t:"text", m:18},
-  {n:"managed_by", t:"uuid", m:18, fk:{t:"users", c:"id", del:"NO ACTION"}}],
+  {n:"managed_by", t:"uuid", m:18, fk:{t:"users", c:"id", del:"NO ACTION"}},
+  {n:"replaces", t:"jsonb", m:27}],
  pk:"PRIMARY KEY (id)",
  chk:["CHECK (kind <> 'handoff' OR expires_at IS NOT NULL)","CHECK (sync_key IS NULL OR kind = 'knowledge')","CHECK (managed_by IS NULL OR sync_key IS NOT NULL)"],
  idx:[{impl:1, d:"PRIMARY KEY (id)"},
@@ -431,6 +432,7 @@ const TABLES = [
   "Migration 11: <code>knowledge_type</code> says whether an entry is binding (<code>rule</code>, set and changed by curators only), describes (<code>documentation</code>), advises (<code>recommendation</code>) or reports (<code>experience</code>). <code>owner_id</code> names the responsible person (team spaces, explicit, never derived; a locked owner stays named as former until <code>reassign_owner</code> moves the entries). <code>review_due_at</code> is the review date set with <code>review_due</code>. See <code>docs/design/knowledge-metadata.md</code>.",
   "Migration 16: <code>origins</code> is a JSON list of references to the originals the content was taken from (<code>ref</code>, <code>title</code>, <code>read_at</code>, <code>sha256</code>); Atrium stores the reference only, never the file. Changing it writes no version.",
   "Migration 18: <code>sync_key</code> is the stable key of an entry that a tool keeps up to date from an outside source (unique per space, knowledge entries only), <code>managed_by</code> the service account of that tool. Only that account changes or moves such an entry (<code>internal/docs/sync.go</code>); archiving stays possible for the usual roles. Both are empty for every entry written by a person.",
+  "Migration 27: <code>replaces</code> belongs to a draft summary stored with <code>replaces</code>: the entries it is to replace, each with its version as read (a JSON list of <code>id</code> and <code>version</code>). The curator who approves the draft archives those that have not changed since; the column is then cleared. Empty for every other entry.",
   "Migration 23: <code>kind = 'collection'</code> is the description document of a collection: its name, description and fields, never its records. It lives in the collection's node in <code>spaces</code>, so exactly those who may read the collection see it, and <code>collections.document_id</code> points to it. It is written only by <code>internal/collections</code> (<code>internal/docs/collection_doc.go</code>), never through the knowledge tools; <code>search_knowledge</code> finds it like an entry, which makes the collection findable. <code>documents_check</code> now requires an <code>expires_at</code> for handoffs only."]},
 
 {name:"document_versions", area:"knowledge", mig:[1,11],

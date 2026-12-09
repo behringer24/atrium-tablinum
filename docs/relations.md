@@ -23,8 +23,11 @@ The types are a fixed list, the same in every instance, so that every assistant 
 | `describes` | describes | is described by | the source (usually an entry) explains, documents or assesses the target |
 | `evidence_for` | is evidence for | is backed by | the source supports a statement or a decision in the target |
 | `related_to` | is related to | is related to | the two belong together without a direction; use a more exact type where one fits |
+| `derived_from` | is derived from | was summarised in | the source is a summary of the target, which it replaced; **written by Atrium only** |
 
 `related_to` has no direction: adding it the other way round finds the relation that is already there.
+
+`derived_from` is written by Atrium when an entry is stored with `replaces` (see [Summarising entries](#summarising-entries)); `manage_relations` neither adds nor removes it. Its note reads *Summarised in "title of the summary"*.
 
 ## Rights
 
@@ -32,6 +35,8 @@ The types are a fixed list, the same in every instance, so that every assistant 
 
 - an entry the user may see: approved, or a draft of their own or in a space they curate; never an archived or expired entry, never one in an archived space;
 - a record or a collection the user may read, as long as the collection is not archived.
+
+The one exception is the target of a `derived_from` relation: an archived entry that a summary replaced is shown, from the summary, to those who may restore it (its author and the curators of its space), so that the trace of a summary does not vanish with the archive. Everybody else sees nothing of it.
 
 A relation with an end the user cannot see is not listed, not counted and not named in an error. When the user loses access to a space, its relations disappear from their view; when they get it back, the relations are there again.
 
@@ -113,3 +118,13 @@ Every change is recorded: `relation_add` and `relation_remove`, with the ID of t
 - Types of an organisation's own, and a type catalogue per collection.
 - Relations to a particular version of an entry; a relation always means the entry as it is now.
 - Importing relations from a file.
+
+## Summarising entries
+
+`store_knowledge` with `replaces` turns a new entry into the summary of existing ones: `replaces` lists up to 20 approved entries **of the same space** (replacing across spaces is not supported), and the sources are archived together with saving the summary, in one transaction. Archived entries are kept and can be restored; each source gets a `derived_from` relation from the summary.
+
+1. The first call stores nothing and lists the entries (`result: replace_confirm_needed`). The assistant shows them to the user, who confirms that they are summed up completely.
+2. The second call with `confirm_replace=true` stores the summary. It is not stopped by a duplicate warning for its own sources.
+3. **Whoever may not archive all the sources** (an author who replaces entries of a colleague, or anybody in a space with mandatory approval) stores the summary as a **draft**. The sources stay approved until a curator approves the draft (`review_knowledge`, whose confirmation names the entries); then they are archived. A source that was changed or archived in the meantime is left alone.
+4. Entries that a tool keeps up to date (a Git sync) cannot be replaced. Moving a draft summary into another space drops the pending replacement.
+5. The audit log records the `store` with the number of sources and an `archive` for each source with the ID of the summary (`replaced_by`).
