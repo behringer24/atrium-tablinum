@@ -342,6 +342,7 @@ Notifications tell people that something waits for them, or that their rights ch
 | `draft_waiting`: an entry or skill waits for review | the curators and admins of the space; you as instance admin only if the space has no admin of its own |
 | `draft_approved`, `draft_returned`: a curator decided on a draft | its author |
 | `item_received`: somebody sent an entry or skill to a personal space | the owner of that space |
+| `review_due`: the review date of an entry has come (once for each date) | its responsible person, or the curators and admins of the space when nobody is named or they have left |
 | `health_changed`: a check of `admin_health` changed between ok and failing | the instance admins |
 | `member_changed`: a person was added to a team space, their role in it changed or they were removed | that person only |
 | `instance_admin_changed`: the instance admin right was granted or revoked | the person and the other instance admins |

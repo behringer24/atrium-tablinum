@@ -115,72 +115,31 @@ func (s *Service) recipientsOf(ctx context.Context, ev RoutedEvent) ([]uuid.UUID
 				cands = append(cands, u)
 			}
 		}
+	case ReviewDue:
+		if ev.Event.SpaceID == nil {
+			return nil, nil
+		}
+		// The responsible person, if they are still active and may read the space; else the people who care
+		// for the space, as for a waiting draft.
+		if ev.Event.RecipientID != nil {
+			if u, err := s.users.Get(ctx, *ev.Event.RecipientID); err == nil && u.Active {
+				if roles, err := ev.people.rolesOf(ctx, s, u); err == nil && roles.Can(*ev.Event.SpaceID, authz.Reader) {
+					cands = []users.User{u}
+					break
+				}
+			}
+		}
+		var err error
+		if cands, err = s.curatorsOf(ctx, ev, ReviewDue); err != nil {
+			return nil, err
+		}
 	case DraftWaiting:
 		if ev.Event.SpaceID == nil {
 			return nil, nil
 		}
-		// The curators and admins of the space. An instance admin is admin of every space without having been
-		// made one, and would be told of every draft everywhere; so an instance admin is told only when the space
-		// has no admin of its own, all of them then. That also reminds them to name one. An instance admin who is
-		// curator or admin of the space by an entry of their own is told like anybody else.
-		space := *ev.Event.SpaceID
-		var fallback []users.User
-		explicitAdmin := false
-		for _, u := range ev.people.all {
-			if !u.Active || u.IsService() {
-				continue
-			}
-			roles, err := ev.people.rolesOf(ctx, s, u)
-			if err != nil {
-				return nil, err
-			}
-			if !roles.Can(space, authz.Curator) {
-				continue
-			}
-			explicit := roles
-			if u.InstanceAdmin {
-				if explicit, err = s.checker.ExplicitRoles(ctx, u); err != nil {
-					return nil, err
-				}
-			}
-			if explicit.Can(space, authz.Admin) && u.Email != "" {
-				explicitAdmin = true
-			}
-			switch {
-			case explicit.Can(space, authz.Curator):
-				cands = append(cands, u)
-			case u.InstanceAdmin:
-				fallback = append(fallback, u)
-			}
-		}
-		// What the people chose for themselves comes before the fallback: somebody who switched the space off is
-		// not told, and so does not count as the admin who sees the draft.
-		cs, err := s.choicesOf(ctx, userIDs(append(append([]users.User{}, cands...), fallback...)))
-		if err != nil {
+		var err error
+		if cands, err = s.curatorsOf(ctx, ev, DraftWaiting); err != nil {
 			return nil, err
-		}
-		keep := func(in []users.User) []users.User {
-			var out []users.User
-			for _, u := range in {
-				if !cs.off(u.ID, DraftWaiting, &space) {
-					out = append(out, u)
-				}
-			}
-			return out
-		}
-		told := keep(cands)
-		if explicitAdmin {
-			// An admin of the space by entry exists; it counts only if that admin is told.
-			explicitAdmin = false
-			for _, u := range told {
-				if r, err := ev.people.explicitRoles(ctx, s, u); err == nil && r.Can(space, authz.Admin) && u.Email != "" {
-					explicitAdmin = true
-				}
-			}
-		}
-		cands = told
-		if !explicitAdmin {
-			cands = append(cands, keep(fallback)...)
 		}
 	}
 	var out []uuid.UUID
@@ -195,7 +154,7 @@ func (s *Service) recipientsOf(ctx context.Context, ev RoutedEvent) ([]uuid.UUID
 		}
 		out = append(out, u.ID)
 	}
-	// What the people chose for themselves. A waiting draft was settled above, with the fallback.
+	// What the people chose for themselves. A waiting draft was settled in curatorsOf, with the fallback.
 	if ev.Event.Kind != DraftWaiting && ev.Event.Kind != InstanceAdminChanged && len(out) > 0 {
 		cs, err := s.choicesOf(ctx, out)
 		if err != nil {
@@ -210,6 +169,76 @@ func (s *Service) recipientsOf(ctx context.Context, ev RoutedEvent) ([]uuid.UUID
 		out = kept
 	}
 	return out, nil
+}
+
+// curatorsOf names the curators and admins of the event's space who are to be told, after what they chose for
+// themselves.
+func (s *Service) curatorsOf(ctx context.Context, ev RoutedEvent, kind Kind) ([]users.User, error) {
+	var cands []users.User
+	// The curators and admins of the space. An instance admin is admin of every space without having been
+	// made one, and would be told of every draft everywhere; so an instance admin is told only when the space
+	// has no admin of its own, all of them then. That also reminds them to name one. An instance admin who is
+	// curator or admin of the space by an entry of their own is told like anybody else.
+	space := *ev.Event.SpaceID
+	var fallback []users.User
+	explicitAdmin := false
+	for _, u := range ev.people.all {
+		if !u.Active || u.IsService() {
+			continue
+		}
+		roles, err := ev.people.rolesOf(ctx, s, u)
+		if err != nil {
+			return nil, err
+		}
+		if !roles.Can(space, authz.Curator) {
+			continue
+		}
+		explicit := roles
+		if u.InstanceAdmin {
+			if explicit, err = s.checker.ExplicitRoles(ctx, u); err != nil {
+				return nil, err
+			}
+		}
+		if explicit.Can(space, authz.Admin) && u.Email != "" {
+			explicitAdmin = true
+		}
+		switch {
+		case explicit.Can(space, authz.Curator):
+			cands = append(cands, u)
+		case u.InstanceAdmin:
+			fallback = append(fallback, u)
+		}
+	}
+	// What the people chose for themselves comes before the fallback: somebody who switched the space off is
+	// not told, and so does not count as the admin who sees the draft.
+	cs, err := s.choicesOf(ctx, userIDs(append(append([]users.User{}, cands...), fallback...)))
+	if err != nil {
+		return nil, err
+	}
+	keep := func(in []users.User) []users.User {
+		var out []users.User
+		for _, u := range in {
+			if !cs.off(u.ID, kind, &space) {
+				out = append(out, u)
+			}
+		}
+		return out
+	}
+	told := keep(cands)
+	if explicitAdmin {
+		// An admin of the space by entry exists; it counts only if that admin is told.
+		explicitAdmin = false
+		for _, u := range told {
+			if r, err := ev.people.explicitRoles(ctx, s, u); err == nil && r.Can(space, authz.Admin) && u.Email != "" {
+				explicitAdmin = true
+			}
+		}
+	}
+	cands = told
+	if !explicitAdmin {
+		cands = append(cands, keep(fallback)...)
+	}
+	return cands, nil
 }
 
 func userIDs(us []users.User) []uuid.UUID {

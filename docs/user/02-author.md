@@ -78,7 +78,7 @@ A good prompt to your assistant: *"Summarise this chat as a self-contained Atriu
 
 - **Type** (`type`): say what the entry is. *"File this as a recommendation"*, *"… as an experience report"*; without it the entry is `documentation`. **Binding rules (`rule`) are set only by curators and admins of the space**, and once an entry is a rule only they change it, in every space. If you write something that should be binding, file it as documentation and ask a curator to make it a rule.
 - **Responsible person** (`owner`): *"… and make maria@example.com responsible for it."* Only in team spaces, only somebody who has logged in, is not locked and can read the space. Nobody is made responsible implicitly: the author is not the responsible person unless named.
-- **Review date** (`review_due`): *"… review by 2027-06-30."* Readers see when the review is overdue, and curators see how many are. Nothing is hidden or deleted when the date passes.
+- **Review date** (`review_due`): *"… review by 2027-06-30."* Readers see when the review is overdue, and curators see how many are. Nothing is hidden or deleted when the date passes. If the instance has notifications switched on, the responsible person gets one notice when the date has come (the curators of the space when nobody is named); a new date makes the entry due again.
 - Changing only the responsible person, the review date or the origins creates no new version and does not show up as a change in `whats_new`.
 
 ### Originals (origins)

@@ -29,7 +29,7 @@
 ## Review date
 
 - **A date, set on purpose.** `review_due` is the day by which the entry should be checked. Nothing sets it automatically, and nothing hides or deletes an overdue entry: an overdue entry is still the best that is known, and only a person can judge it.
-- **Visible where it matters.** Entries carry `review_due` and `review_overdue`; `list_knowledge review=due` lists the overdue entries of a space, and `whats_new` tells curators how many are overdue in their spaces. The skill `knowledge-lint` can use the date instead of guessing from the last change.
+- **Visible where it matters.** Entries carry `review_due` and `review_overdue`; `list_knowledge review=due` lists the overdue entries of a space, and `whats_new` tells curators how many are overdue in their spaces. With notifications switched on, the responsible person (or the curators of the space) is told once when the date has come ([notifications](notifications.md)). The skill `knowledge-lint` can use the date instead of guessing from the last change.
 
 ## Origins
 

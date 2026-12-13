@@ -5,9 +5,11 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 ## [Unreleased]
 
 ### Upgrade notes
+- **Database migration 00028** adds the column `documents.review_notified_for` (empty for every existing entry). When notifications are on and the event `review_due` is chosen for a connection, entries whose review date has already passed are announced once, a few hundred per run, merged into one mail per person and space.
 - **Database migration 00027** adds the column `documents.replaces` (empty for every existing entry). Nothing changes for existing data; the down migration drops the column and with it the pending replacements of draft summaries.
 
 ### Added
+- **Review reminders:** the new event `review_due` tells the responsible person once when the review date of an entry has come, or the curators and admins of the space when nobody is named or the person has left. It works with the existing connections (web hook with the count, mail with the entries) and can be switched off by each person.
 - **Relations in the answers:** `get_knowledge` and `query_objects` take `include_relations=true` and return the relations of the entry or of the records (up to 10 each, for results of at most 20 records), under the same rights as `list_relations`. The assistant needs no second call to see what belongs to what.
 
 ### Changed
