@@ -7,6 +7,9 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 ### Upgrade notes
 - **Database migration 00027** adds the column `documents.replaces` (empty for every existing entry). Nothing changes for existing data; the down migration drops the column and with it the pending replacements of draft summaries.
 
+### Added
+- **Relations in the answers:** `get_knowledge` and `query_objects` take `include_relations=true` and return the relations of the entry or of the records (up to 10 each, for results of at most 20 records), under the same rights as `list_relations`. The assistant needs no second call to see what belongs to what.
+
 ### Changed
 - **Tighter tool descriptions:** the descriptions of the 26 longest tools are shorter (the rules for the assistant are the same: confirmations, "only on explicit instruction", untrusted content), which makes the tool list cost fewer tokens for every connection. One sentence of `review_skill` that had been cut in the middle reads correctly again. A test keeps the total from growing unnoticed.
 - **Leaner tool list:** `tools/list` no longer advertises the output schemas of the tools (the assistant reads the text of the result, and the structured result is still returned with every call) and no longer lists `null` as an alternative for optional parameters (a client that sends `null` is still understood). That halves the list: about 109 KB to 57 KB for a regular user, about 147 KB to 83 KB for an instance admin. A test holds the list to a budget.
