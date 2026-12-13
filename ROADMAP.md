@@ -49,7 +49,7 @@ Collections of structured records are built ([docs/collections.md](docs/collecti
 - **Review for spaces with mandatory approval:** records have no drafts, so only admins write there. A change set that a curator approves as a whole would let authors write too.
 - **History per record** (today: a revision counter, the audit log with counts, and the undo of the last migration), with a retention that fits data protection.
 - **Very large exports:** `export_objects` exports one collection, and `export_knowledge` takes the collections of a space along (as JSON with schema and manifest). Still open is a background job with progress for very large exports, if the load test shows that downloads take too long.
-- **Relations, next steps:** relations as an optional part of the answers of `get_knowledge` and `query_objects`; queries along several relations and joins between collections only for concrete use cases.
+- **Relations, next steps:** queries along several relations and joins between collections only for concrete use cases.
 - **Merging duplicates**, and a way to clear a value through an import (empty cells leave a field as it is).
 - **Machine feeds** from a CRM or ERP with stable external keys, through the service accounts of the Pro edition, like the sync of Git files.
 

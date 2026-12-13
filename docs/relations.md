@@ -61,6 +61,8 @@ The rules are checked by the store (`internal/relations`) on every call, not by 
 | `list_relations` | the relations of one entry, record or collection, in both directions or one (`direction=out`, `in`), of one `type`, a page at a time (`limit` default 50, at most 200, `cursor`) | |
 | `manage_relations` | `action=add` with up to 100 `links`; `action=remove` with `ids` or `links`, all or none | yes |
 
+`get_knowledge` and `query_objects` carry the relations of what they return when `include_relations=true` is passed: up to 10 per entry or record (`relations_more` says that `list_relations` has further ones), in the same form and under the same rights as `list_relations`, so that the assistant needs no second call. For `query_objects` this works for results of at most 20 records; with more, it says so and the assistant passes a smaller `limit`. Without the switch nothing changes.
+
 An end is given as `{"kind": "entry", "id": "…"}`, `{"kind": "record", "id": "…"}`, `{"kind": "record", "collection": "business-partners", "key": {"partner_id": "P-10042"}}` or `{"kind": "collection", "collection": "business-partners"}`. Every relation in an answer names the other end with its kind, ID, title (for a record the values of its key) and space, so that the assistant reads it with `get_knowledge` or `query_objects` by ID or key.
 
 - Adding a relation that already exists changes nothing and reports it under `existing`, so adding is safe to repeat.

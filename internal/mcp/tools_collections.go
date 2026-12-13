@@ -17,6 +17,7 @@ import (
 	"github.com/behringer24/atrium-tablinum/internal/collections"
 	"github.com/behringer24/atrium-tablinum/internal/docs"
 	"github.com/behringer24/atrium-tablinum/internal/edition"
+	"github.com/behringer24/atrium-tablinum/internal/relations"
 	"github.com/behringer24/atrium-tablinum/internal/spaces"
 )
 
@@ -433,6 +434,7 @@ type queryIn struct {
 	IDs        []string         `json:"ids,omitempty" jsonschema:"Instead of a filter: these records by id (at most 100)"`
 	Keys       []map[string]any `json:"keys,omitempty" jsonschema:"Instead of a filter: these records by their key, e.g. [{\"partner_id\": \"P-10042\"}]"`
 	Aggregate  *aggregateIn     `json:"aggregate,omitempty" jsonschema:"Count, sum, average etc. in groups instead of returning records"`
+	Relations  bool             `json:"include_relations,omitempty" jsonschema:"true = also the relations of each record (up to 10 each; only for at most 20 records, so pass a limit)"`
 }
 
 type objectOut struct {
@@ -441,6 +443,10 @@ type objectOut struct {
 	Data     map[string]any                    `json:"data"`
 	Extra    map[string]collections.ExtraValue `json:"extra,omitempty"`
 	Updated  string                            `json:"updated"`
+	// Relations are the record's relations (include_relations); RelationsMore says that list_relations
+	// has further ones.
+	Relations     []relationOut `json:"relations,omitempty"`
+	RelationsMore bool          `json:"relations_more,omitempty"`
 }
 
 type queryOut struct {
@@ -525,6 +531,9 @@ func (s *Server) queryObjects(ctx context.Context, c *call, in queryIn) (queryOu
 			out.Objects = []objectOut{}
 		}
 	}
+	if in.Relations && len(out.Objects) > 0 {
+		out.Message = strings.TrimSpace(out.Message + " " + s.attachRelations(ctx, c.Actor, out.Objects))
+	}
 	if len(out.Missing) > 0 || len(out.Parked) > 0 {
 		out.Message = strings.TrimSpace(out.Message + " Some records have no valid value in a field this query uses (missing, or parked in extra): they never match a comparison. Mention this when you report counts or sums.")
 	}
@@ -536,6 +545,34 @@ func (s *Server) queryObjects(ctx context.Context, c *call, in queryIn) (queryOu
 		}
 	}
 	return out, nil
+}
+
+// attachRelations adds the relations to the records of a result when there are few enough, and says in
+// words what it did not do.
+func (s *Server) attachRelations(ctx context.Context, a docs.Actor, objs []objectOut) string {
+	if s.Relations == nil {
+		return "Relations are not set up on this instance."
+	}
+	if len(objs) > inlineRelationsRecords {
+		return fmt.Sprintf("Relations come with at most %d records: pass a smaller limit, or call list_relations per record.", inlineRelationsRecords)
+	}
+	any := false
+	for i := range objs {
+		id, err := uuid.Parse(objs[i].ID)
+		if err != nil {
+			continue
+		}
+		list, more, err := s.inlineRelations(ctx, a, relations.Endpoint{Kind: relations.KindRecord, ID: id})
+		if err != nil {
+			return "The relations could not be read: use list_relations."
+		}
+		objs[i].Relations, objs[i].RelationsMore = list, more
+		any = any || len(list) > 0
+	}
+	if any {
+		return relationNotice
+	}
+	return ""
 }
 
 // timeoutErr adds the hint on an index to the error of a query that hit the time limit, where one is

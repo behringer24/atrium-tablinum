@@ -10,6 +10,7 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ### Added
 - **Review reminders:** the new event `review_due` tells the responsible person once when the review date of an entry has come, or the curators and admins of the space when nobody is named or the person has left. It works with the existing connections (web hook with the count, mail with the entries) and can be switched off by each person.
+- **Relations in the answers:** `get_knowledge` and `query_objects` take `include_relations=true` and return the relations of the entry or of the records (up to 10 each, for results of at most 20 records), under the same rights as `list_relations`. The assistant needs no second call to see what belongs to what.
 
 ### Changed
 - **Tighter tool descriptions:** the descriptions of the 26 longest tools are shorter (the rules for the assistant are the same: confirmations, "only on explicit instruction", untrusted content), which makes the tool list cost fewer tokens for every connection. One sentence of `review_skill` that had been cut in the middle reads correctly again. A test keeps the total from growing unnoticed.

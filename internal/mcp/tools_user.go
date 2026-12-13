@@ -13,6 +13,7 @@ import (
 	"github.com/behringer24/atrium-tablinum/internal/docs"
 	"github.com/behringer24/atrium-tablinum/internal/edition"
 	"github.com/behringer24/atrium-tablinum/internal/product"
+	"github.com/behringer24/atrium-tablinum/internal/relations"
 	"github.com/behringer24/atrium-tablinum/internal/search"
 	"github.com/behringer24/atrium-tablinum/internal/spaces"
 )
@@ -89,6 +90,10 @@ type docInfo struct {
 	SyncKey   string `json:"sync_key,omitempty"`
 	// Indexing is set after saving or changing a long entry: part of it is still being embedded.
 	Indexing string `json:"indexing,omitempty"`
+	// Relations are the entry's relations (get_knowledge with include_relations); RelationsMore says that
+	// list_relations has further ones.
+	Relations     []relationOut `json:"relations,omitempty"`
+	RelationsMore bool          `json:"relations_more,omitempty"`
 }
 
 // indexNote tells the user, after saving, that the last sections of a long entry are embedded in the
@@ -579,7 +584,12 @@ type idIn struct {
 	ID string `json:"id" jsonschema:"ID of the entry"`
 }
 
-func (s *Server) getKnowledge(ctx context.Context, c *call, in idIn) (docInfo, error) {
+type getIn struct {
+	ID               string `json:"id" jsonschema:"ID of the entry"`
+	IncludeRelations bool   `json:"include_relations,omitempty" jsonschema:"true = also its relations (up to 10; the same as list_relations)"`
+}
+
+func (s *Server) getKnowledge(ctx context.Context, c *call, in getIn) (docInfo, error) {
 	id, err := parseID(in.ID)
 	if err != nil {
 		return docInfo{}, err
@@ -590,6 +600,11 @@ func (s *Server) getKnowledge(ctx context.Context, c *call, in idIn) (docInfo, e
 	}
 	di, err := s.docInfo(ctx, d, true)
 	di.Notice = untrustedNotice
+	if err == nil && in.IncludeRelations {
+		if di.Relations, di.RelationsMore, err = s.inlineRelations(ctx, c.Actor, relations.Endpoint{Kind: relations.KindEntry, ID: id}); err == nil && di.Relations != nil {
+			di.Notice += " " + relationNotice
+		}
+	}
 	return di, err
 }
 
