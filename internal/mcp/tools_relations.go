@@ -129,6 +129,40 @@ type relationOut struct {
 	CreatedAt string `json:"created_at"`
 }
 
+// Inline relations: get_knowledge and query_objects can carry the relations of what they return
+// (include_relations), so that an assistant needs no second call. The same rules as list_relations apply;
+// the lists are short, and the rest is read with list_relations.
+const (
+	inlineRelationsMax     = 10 // relations per entry or record
+	inlineRelationsRecords = 20 // records of one query that can carry relations
+)
+
+// inlineRelations lists up to inlineRelationsMax relations of an end; more says that list_relations has
+// further ones. Nothing when relations are not set up.
+func (s *Server) inlineRelations(ctx context.Context, a docs.Actor, ep relations.Endpoint) (list []relationOut, more bool, err error) {
+	if s.Relations == nil {
+		return nil, false, nil
+	}
+	res, err := s.Relations.List(ctx, a, ep, relations.ListParams{Limit: inlineRelationsMax})
+	if err != nil {
+		return nil, false, err
+	}
+	return relationsOut(res.Relations), res.NextCursor != "", nil
+}
+
+func relationsOut(listed []relations.Listed) []relationOut {
+	out := make([]relationOut, 0, len(listed))
+	for _, l := range listed {
+		dir := relations.DirIn
+		if l.Outgoing {
+			dir = relations.DirOut
+		}
+		out = append(out, relationOut{ID: l.ID.String(), Type: l.Type, Label: relations.LabelFrom(l.Type, l.Outgoing),
+			Direction: dir, Other: refOf(l.Other()), Note: l.Note, CreatedBy: l.CreatedBy, CreatedAt: l.CreatedAt.UTC().Format(time.RFC3339)})
+	}
+	return out
+}
+
 type listRelationsOut struct {
 	Of         refOut        `json:"of"`
 	Relations  []relationOut `json:"relations"`
@@ -146,14 +180,7 @@ func (s *Server) listRelations(ctx context.Context, c *call, in listRelationsIn)
 		return listRelationsOut{}, err
 	}
 	out := listRelationsOut{Of: refOf(res.End), Relations: []relationOut{}, NextCursor: res.NextCursor, Notice: relationNotice}
-	for _, l := range res.Relations {
-		dir := relations.DirIn
-		if l.Outgoing {
-			dir = relations.DirOut
-		}
-		out.Relations = append(out.Relations, relationOut{ID: l.ID.String(), Type: l.Type, Label: relations.LabelFrom(l.Type, l.Outgoing),
-			Direction: dir, Other: refOf(l.Other()), Note: l.Note, CreatedBy: l.CreatedBy, CreatedAt: l.CreatedAt.UTC().Format(time.RFC3339)})
-	}
+	out.Relations = relationsOut(res.Relations)
 	return out, nil
 }
 
