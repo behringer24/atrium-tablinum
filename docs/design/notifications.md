@@ -22,6 +22,7 @@ The first step is small on purpose: a few events, two ways to deliver them (a we
 | `draft_approved` | a curator approves a draft | its author |
 | `draft_returned` | a curator returns a draft with a note | its author (the note is not part of the notice) |
 | `item_received` | somebody sends an entry or skill to a personal space (see [sharing](../sharing.md)) | the owner of that space |
+| `review_due` | the review date of an approved entry in a team space has come (checked by the periodic task, once for each review date) | the responsible person while they are active and may read the space; otherwise the curators and admins of the space, with the same fallback to the instance admins as for `draft_waiting` |
 | `health_changed` | a check of `admin_health` goes from ok to failing or back | the instance admins |
 | `member_changed` | a person is added to a team space, their role in it changes or they are removed (`space_add_member`, `space_remove_member`, the first members of a new space) | that person, never the other members or the admins of the space |
 | `instance_admin_changed` | the instance admin right is granted or revoked (`admin_instance_admins`, offboarding) | the person, and the other instance admins |
@@ -34,7 +35,8 @@ The first step is small on purpose: a few events, two ways to deliver them (a we
 - **A change of rights is told to the person it is about**, not to the space: the other members have no business with somebody's role. The one exception is the instance admin right, which is the right to administer everything; the other instance admins are told too, so that nobody learns by chance that it changed hands.
 - **Only entries of people are announced.** An entry of a group, the roles that come from a group, from the default role of a space or from a space above change the effective role of many people at once and are not worked out one by one. A mail names the role of the person's own entry.
 - **Announced after the change, not inside it.** Unlike a draft, a change of rights is made by a store that does not share a transaction with the event. The event is written right after the change; if that fails the change stays and the failure is logged. The audit log remains the complete record.
-- Not in this step: reminders that a review date has come (the daily report counts the entries whose review date has passed), a feed of every change for other systems, and anything about logins or sessions.
+- **A review date is announced once.** The periodic task looks for approved entries of active team spaces whose review date has come and which were not announced for that date (`documents.review_notified_for`), makes an event for each (at most 200 per run) and marks them in the same transaction. A new review date makes the entry due again, a restart or a second run tells nobody twice. Archived, expired and personal entries are left out. When notices are switched on for the first time, entries that are already overdue are announced, spread over the runs, and merged into one mail per person and space. A person can switch the kind off for themselves (`review_due`); a web hook gets only the count.
+- Not in this step: a notice that a review date is coming soon (before it has passed), recording the last review as its own date, a feed of every change for other systems, and anything about logins or sessions.
 
 ## Connections
 

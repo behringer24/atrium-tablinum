@@ -40,6 +40,8 @@ func line(d delivery, space string) string {
 		return fmt.Sprintf("%d of your %s approved%s.", d.count, plural(d.count, "drafts was", "drafts were"), in)
 	case DraftReturned:
 		return fmt.Sprintf("%d of your %s returned to you with a note%s.", d.count, plural(d.count, "drafts was", "drafts were"), in)
+	case ReviewDue:
+		return fmt.Sprintf("%d %s reached the review date%s.", d.count, plural(d.count, "entry has", "entries have"), in)
 	case ItemReceived:
 		return fmt.Sprintf("%d %s for you to review.", d.count, plural(d.count, "item was sent to your personal space and waits", "items were sent to your personal space and wait"))
 	case HealthChanged:
@@ -180,6 +182,12 @@ func (s *Service) items(ctx context.Context, d delivery) []item {
 		}
 		if err != nil {
 			it = item{Actor: it.Actor, When: it.When, Title: "an entry that no longer exists", Gone: true}
+		} else if d.kind == ReviewDue {
+			// The date that matters is the review date, not the day the notice was made.
+			var due *time.Time
+			if s.pool.QueryRow(ctx, `SELECT review_due_at FROM documents WHERE id = $1`, *r.subject).Scan(&due) == nil && due != nil {
+				it.When = *due
+			}
 		}
 		it.Title = shorten(it.Title, maxTitle)
 		it.Author = s.personName(ctx, author)
@@ -213,6 +221,12 @@ func lookOf(k Kind, space string) look {
 		return look{"Approved", "#2e7d32", "Approved by", "You are told because you wrote the draft.", "What happened to my drafts?"}
 	case DraftReturned:
 		return look{"Returned for revision", "#c2410c", "Returned by", "You are told because you wrote the draft.", "What happened to my drafts?"}
+	case ReviewDue:
+		p := "Which entries are due for review?"
+		if space != "" {
+			p = "Which entries in " + space + " are due for review?"
+		}
+		return look{"Review due", "#8a6d1c", "", "You are told because you are responsible for the entry, or you can review entries in its space.", p}
 	case ItemReceived:
 		return look{"Received", "#2563a8", "Sent by", "You are told because it was sent to your personal space.", "What was sent to my personal space?"}
 	case HealthChanged:

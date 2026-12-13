@@ -46,6 +46,9 @@ func (s *Service) Run(ctx context.Context) error {
 	if !s.Enabled() {
 		return nil
 	}
+	if err := s.reviews(ctx); err != nil {
+		return err
+	}
 	if err := s.route(ctx); err != nil {
 		return err
 	}
