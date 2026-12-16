@@ -343,6 +343,9 @@ func (sec section) text() string {
 			b.WriteString("\r\n\r\n  " + strings.ToUpper(r.Label))
 		case len(r.Lines) > 0:
 			b.WriteString("\r\n  " + r.Label + ":")
+			if r.Value != "" {
+				b.WriteString(" " + r.Value)
+			}
 			for _, l := range r.Lines {
 				b.WriteString("\r\n    " + l)
 			}
