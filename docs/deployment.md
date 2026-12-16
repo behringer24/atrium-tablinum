@@ -111,6 +111,16 @@ location /import/ {
 
 The bundled nginx of variant A (`deploy/nginx/knowledge.conf.template`) has both blocks. More ready-made examples: `deploy/examples/traefik-labels.yml` (Traefik sets no body limit by default) and `deploy/examples/Caddyfile` (2 MB, 100 MB for `/import/`).
 
+## Transport security and post-quantum readiness
+
+Atrium speaks plain HTTP on port 8080 and expects TLS to end at the proxy or tunnel in front of it (variants A to C). What a recorded connection protects therefore depends on that component, not on Atrium.
+
+- **Key exchange.** A recording made today could be decrypted later by a quantum computer if only a classical key exchange protected it. TLS 1.3 with a hybrid key exchange (X25519MLKEM768) closes that gap, and clients such as current browsers already offer it. The bundled nginx of variant A runs on OpenSSL 3.5, which lists X25519MLKEM768 among its defaults, so `deploy/nginx/knowledge.conf.template` sets no curve list and a client that offers it gets it. For your own nginx, Caddy or Traefik, use a release built on OpenSSL 3.5 or newer (nginx) or Go 1.24 or newer (Caddy, Traefik); do not pin an `ssl_ecdh_curve` list that leaves the hybrid out.
+- **Check it.** With an OpenSSL 3.5 client: `openssl s_client -connect knowledge.example.com:443 -groups X25519MLKEM768 -brief </dev/null` prints `Negotiated TLS1.3 group: X25519MLKEM768` when the proxy supports it.
+- **TLS 1.2** stays allowed for older clients but has no hybrid key exchange. Switch it off (`ssl_protocols TLSv1.3`) only when all your clients speak TLS 1.3.
+- **Certificates.** Public certificate authorities issue RSA and ECDSA certificates only; certificates with post-quantum signatures are not available yet. This protects against impersonation, not against later decryption, and nothing in Atrium needs to change when they arrive.
+- **Behind the proxy.** The connections to PostgreSQL and to the embedding services inside the Compose network are not encrypted. That is acceptable on one host. When they run on separate hosts, use TLS for them (`sslmode=verify-full` in `DATABASE_URL`, an `https` address for the embedding service) and a private network.
+
 ## Implementation decisions
 
 - The Compose network has a fixed subnet (`172.30.0.0/24`) so that `trusted_proxies` is stable for the bundled nginx.
