@@ -512,6 +512,7 @@ Search uses an embedding service you choose (your own TEI server, OpenAI-compati
 - Update regularly (see changelog security notes). Keep the host, proxy and database current.
 - Treat the **database and backups** as sensitive: they contain everything, including personal spaces.
 - Do not set `dev_mode` outside a developer's machine.
+- Run a proxy that offers the hybrid TLS key exchange X25519MLKEM768 and protect the database and backups with disk encryption ([Transport security and post-quantum readiness](../deployment.md#transport-security-and-post-quantum-readiness)).
 
 **Incident playbook.**
 
@@ -579,6 +580,8 @@ Search uses an embedding service you choose (your own TEI server, OpenAI-compati
 **Can I read an employee's personal space?** No. Not even for investigations. For leavers, ask them to move team knowledge out before the last day.
 
 **Can I see who searched for what?** Searches are logged, but with the query text only when the search did not include the user's personal space (for example when the assistant restricted it to team spaces); otherwise only the number of hits is kept. Search events are not tied to a space, and reads of single entries are not logged.
+
+**Is Atrium safe against quantum computers?** Atrium holds no private keys or signed tokens of its own: its tokens are random values stored as SHA-256 hashes, and its link signatures are HMAC-SHA256, which quantum computers do not weaken in a practical way. What is exposed is the public-key cryptography of the connections (TLS key exchange and certificates, and the signatures of your login provider), which belongs to your proxy, your tunnel and your provider. Make sure the proxy offers the hybrid key exchange X25519MLKEM768; the bundled nginx does. Details and a check command: [Transport security and post-quantum readiness](../deployment.md#transport-security-and-post-quantum-readiness).
 
 **How do I see who may do what?** Ask for the rights report (`admin_rights_report`): every team space with its default role and all members and groups, plus the instance admins.
 
