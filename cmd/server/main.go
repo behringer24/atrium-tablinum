@@ -43,6 +43,7 @@ import (
 	"github.com/behringer24/atrium-tablinum/internal/share"
 	"github.com/behringer24/atrium-tablinum/internal/skills"
 	"github.com/behringer24/atrium-tablinum/internal/spaces"
+	"github.com/behringer24/atrium-tablinum/internal/storage"
 	"github.com/behringer24/atrium-tablinum/internal/users"
 )
 
@@ -253,6 +254,11 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 			return err
 		}})
 	}
+	// The size of the database once a day, for the growth the daily report names.
+	runner.AddPeriodic(jobs.Periodic{Name: "storage_sample", Every: time.Hour, Run: func(ctx context.Context) error {
+		_, err := storage.RecordSize(ctx, pool, time.Now())
+		return err
+	}})
 	runner.AddPeriodic(jobs.Periodic{Name: "reembed", Every: time.Minute, Run: reembedder.Run})
 	// A long entry is saved with its first sections embedded; this task embeds the rest, so that
 	// saving answers at once and does not depend on how long the embedding service needs.
@@ -348,6 +354,7 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 				info.Tasks = append(info.Tasks, notify.TaskRun{Name: p.Name, LastRun: p.LastRun, Err: p.LastErr})
 			}
 			sort.Slice(info.Tasks, func(i, j int) bool { return info.Tasks[i].Name < info.Tasks[j].Name })
+			info.Storage = storageInfo(ctx, pool, cfg.Storage)
 			if l, ok := edition.Licence(ed); ok {
 				info.Licence = &notify.LicenceStatus{Status: l.Status, Valid: l.Valid, Summary: l.Summary, Notice: l.Notice, Expires: l.Expires}
 			}

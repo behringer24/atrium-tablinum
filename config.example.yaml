@@ -245,5 +245,21 @@ notifications:
   #    password: ${SMTP_PASSWORD}
   #    from: atrium@example.org
 
+storage:
+  # The daily report of an instance admin says how much room Atrium takes (the size of the database
+  # with its largest tables) and how much the disk has left. disk_paths names the disks to look at;
+  # empty = the file system the server runs on (in a container: the disk of the host, which holds
+  # the volume of the database in the shipped compose file); the report calls it "Disk space (server)".
+  # A database on another host cannot be measured from here (Postgres does not tell its free
+  # space): the report then shows its size and growth only. For a database on another disk of
+  # the same machine, mount any directory of that disk into the server container and name its
+  # path here; do not mount the database files. A disk is running low when less than
+  # warn_free_percent of it or less than warn_free_gb gigabytes are free: the report is then sent
+  # even when nothing else happened. 0 switches a warning off.
+  # docs/user/05-instance-admin.md, "Disk space and database size".
+  disk_paths: []
+  warn_free_percent: 15
+  warn_free_gb: 2
+
 tools:
   descriptions: {}
