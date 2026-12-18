@@ -4,6 +4,9 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+### Added
+- **Room taken and left in `admin_health`:** the answer has a block `storage` with what the daily report says (size of the database with its three largest tables, the growth over the last days, the free space of the disks), measured when you ask, and a check `disk_space`. A disk that runs low (`storage.warn_free_percent`, `storage.warn_free_gb`) makes the check fail, so the instance admins are told with `health_changed` as soon as it happens, not only in the next report. See [Disk space and database size](docs/user/05-instance-admin.md#disk-space-and-database-size).
+
 ## [0.10.0] - 2026-12-18
 
 Reliable knowledge: entries that sum up others archive their sources, reviews announce themselves, and the daily report of the instance admins says how much room Atrium takes and leaves. The tool list is half the size.

@@ -336,6 +336,18 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 		}},
 		// Informational: an edition problem never makes the instance unhealthy.
 		{Name: "edition", Check: func(ctx context.Context) (string, error) { return edition.Probe(ctx, ed) }},
+		// A disk that is running low (the limits of the section storage) fails the check, so that the instance admins
+		// are told when it changes (health_changed), not only in the daily report. Only the disks are read here: the
+		// check runs every minute.
+		{Name: "disk_space", Check: func(ctx context.Context) (string, error) {
+			st := diskInfo(cfg.Storage)
+			lines, low := st.DiskLines()
+			detail := strings.Join(lines, "; ")
+			if low {
+				return "", errors.New(detail)
+			}
+			return detail, nil
+		}},
 	}
 	if notifier != nil {
 		// Tell the instance admins when a check changes between ok and failing (the notifications check itself is left out).
@@ -373,6 +385,7 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 			Pool: pool, Jobs: runner, Reembed: reembedder, EmbeddingModel: cfg.Embedding.Model, EmbeddingDimensions: cfg.Embedding.Dimensions,
 			SupportConfig: cfg.SupportSummary(),
 			Health:        healthChecks, Notify: notifier,
+			Storage: func(ctx context.Context) *notify.StorageInfo { return storageInfo(ctx, pool, cfg.Storage) },
 		},
 		mcpserver.Settings{
 			ProductName: cfg.Instance.ProductName, ShortName: cfg.Instance.ShortName, OrganizationName: cfg.Instance.OrganizationName,

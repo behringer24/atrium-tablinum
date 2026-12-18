@@ -111,6 +111,8 @@ type Deps struct {
 	// Embedding describes the configured embedding model for admin_health.
 	EmbeddingModel      string
 	EmbeddingDimensions int
+	// Storage measures the room the database takes and the disks have left for admin_health; nil = not shown.
+	Storage func(ctx context.Context) *notify.StorageInfo
 	// Notify serves admin_notifications; nil = notifications are off.
 	Notify *notify.Service
 	// Reembed serves admin_reembed; nil = not managed.

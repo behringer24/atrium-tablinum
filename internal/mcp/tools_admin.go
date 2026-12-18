@@ -14,8 +14,10 @@ import (
 	"github.com/behringer24/atrium-tablinum/internal/audit"
 	"github.com/behringer24/atrium-tablinum/internal/authz"
 	"github.com/behringer24/atrium-tablinum/internal/docs"
+	"github.com/behringer24/atrium-tablinum/internal/notify"
 	"github.com/behringer24/atrium-tablinum/internal/quota"
 	"github.com/behringer24/atrium-tablinum/internal/spaces"
+	"github.com/behringer24/atrium-tablinum/internal/storage"
 	"github.com/behringer24/atrium-tablinum/internal/users"
 )
 
@@ -958,12 +960,40 @@ type taskInfo struct {
 	Error   string `json:"last_error,omitempty"`
 }
 
+// storageOut is the room the database takes and the disks have left, as in the daily report.
+type storageOut struct {
+	DatabaseSize  string   `json:"database_size,omitempty"`
+	DatabaseBytes int64    `json:"database_bytes,omitempty"`
+	Growth        string   `json:"growth,omitempty"`
+	LargestTables []string `json:"largest_tables,omitempty"`
+	Disks         []string `json:"disk_space,omitempty"`
+	DiskLow       bool     `json:"disk_low,omitempty"`
+	Error         string   `json:"error,omitempty"`
+}
+
 type healthOut struct {
 	Status    string         `json:"status"` // ok | degraded
 	Checks    []checkInfo    `json:"checks"`
 	Embedding map[string]any `json:"embedding"`
+	Storage   *storageOut    `json:"storage,omitempty"`
 	Jobs      map[string]int `json:"jobs,omitempty"`
 	Tasks     []taskInfo     `json:"background_tasks,omitempty"`
+}
+
+func storageReport(st *notify.StorageInfo) *storageOut {
+	if st == nil {
+		return nil
+	}
+	out := &storageOut{DatabaseBytes: st.DatabaseBytes, Error: st.DatabaseErr}
+	if st.DatabaseBytes > 0 {
+		out.DatabaseSize = storage.Format(st.DatabaseBytes)
+		out.Growth = st.Growth.GrowthText()
+	}
+	for _, t := range st.Largest {
+		out.LargestTables = append(out.LargestTables, t.Name+" "+storage.Format(t.Bytes))
+	}
+	out.Disks, out.DiskLow = st.DiskLines()
+	return out
 }
 
 func (s *Server) adminHealth(ctx context.Context, _ *call, _ healthIn) (healthOut, error) {
@@ -982,6 +1012,9 @@ func (s *Server) adminHealth(ctx context.Context, _ *call, _ healthIn) (healthOu
 	// TLS is terminated outside this process (bundled nginx or an existing proxy), so the
 	// certificate is not visible here.
 	out.Checks = append(out.Checks, checkInfo{Name: "tls_certificate", OK: true, Detail: "managed by the upstream proxy and not checked here"})
+	if s.Storage != nil {
+		out.Storage = storageReport(s.Storage(ctx))
+	}
 	if s.Jobs != nil {
 		if sum, err := s.Jobs.Summary(cctx); err == nil {
 			out.Jobs = sum

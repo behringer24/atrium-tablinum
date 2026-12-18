@@ -255,7 +255,8 @@ storage:
   # the same machine, mount any directory of that disk into the server container and name its
   # path here; do not mount the database files. A disk is running low when less than
   # warn_free_percent of it or less than warn_free_gb gigabytes are free: the report is then sent
-  # even when nothing else happened. 0 switches a warning off.
+  # even when nothing else happened, and the check disk_space of admin_health fails (which tells the
+  # instance admins with health_changed). 0 switches a warning off.
   # docs/user/05-instance-admin.md, "Disk space and database size".
   disk_paths: []
   warn_free_percent: 15

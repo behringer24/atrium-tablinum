@@ -174,7 +174,7 @@ var defaultDescriptions = map[string]string{
 	"admin_audit_log": `Queries the audit log (instance admin), filterable by user, action, space, entry, skill, client and time range. ` +
 		`Actions in personal spaces are included only with time and action.`,
 
-	"admin_health": `Shows the system state (instance admin): database, embedding service, background tasks and jobs.`,
+	"admin_health": `Shows the system state (instance admin): database, embedding service, room taken and left, background tasks and jobs.`,
 
 	"admin_reembed": `Shows and rebuilds the search vectors (instance admin) after the embedding model was changed in the configuration. ` +
 		`action=status (default) tells how many sections are not embedded with the configured model: search finds those by full text only. ` +
