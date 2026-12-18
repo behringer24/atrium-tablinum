@@ -55,6 +55,8 @@ Collections of structured records are built ([docs/collections.md](docs/collecti
 
 ### Documentation and operations
 
+- **Bloat after large imports, what is left:** `admin_maintenance` (plan, run, status; [docs/design/maintenance.md](docs/design/maintenance.md)) rebuilds tables and indexes that keep their peak size after a big import was deleted again. The limits of the plan (an index from 8 MB that is five times its table, a table from 8 MB with fewer than one live row per 2 KB) fit one observed case and are to be checked against a second instance with real data, in particular against the GIN index of a large collection. A rebuild by itself after a large import is not planned: it needs extra room and locks.
+
 - The user guides in `docs/user/` exist (Markdown and PDF). Still to do after the rollout: adapt the manual in the space "Allgemein" to them and to the archive behaviour, and set the description of "Allgemein" and the instance context.
 - Make the language of server messages configurable, if customers ask for it. English is the default and only language for now. Comments in the code that refer to a "concept" document by section number should be replaced by a self-contained explanation.
 
