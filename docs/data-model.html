@@ -233,7 +233,7 @@ code{font-family:var(--f-mono); font-size:11.5px; background:var(--surface-2); b
 /*DATA-START*/
 // Highest migration version this page describes. tools/docs/check-data-model.mjs compares it,
 // and the tables, columns, types, foreign keys and indexes below, with the migrations.
-const SCHEMA_VERSION = 27;
+const SCHEMA_VERSION = 29;
 
 const AREAS = [
   {id:"users", name:"Users & groups", h:214},
@@ -243,7 +243,7 @@ const AREAS = [
   {id:"collections", name:"Collections", h:275},
   {id:"oauth", name:"OAuth & sessions", h:188},
   {id:"audit", name:"Audit", h:2},
-  {id:"jobs", name:"Jobs", h:58},
+  {id:"jobs", name:"Jobs & measurements", h:58},
   {id:"meta", name:"meta & licence", h:292},
   {id:"allowlist", name:"Login allowlist", h:122},
   {id:"quotas", name:"Quotas", h:328},
@@ -387,7 +387,7 @@ const TABLES = [
   "<code>internal/authz</code> takes the highest role from direct membership, group memberships and the space's <code>default_role</code>. The owner of a personal space is its admin.",
   "<code>principal_id</code> points to <code>users</code> or <code>groups</code> depending on <code>principal_type</code> and therefore has no foreign key; the triggers on both tables clean up on delete."]},
 
-{name:"documents", area:"knowledge", mig:[1,11,16,18,23,26],
+{name:"documents", area:"knowledge", mig:[1,11,16,18,23,26,27,28],
  purpose:"Knowledge entries (kind = knowledge), personal handoffs (kind = handoff) and the description documents of collections (kind = collection), with content, tags, approval status and a running version number.",
  code:["internal/docs/write.go","internal/docs/review.go","internal/docs/manage.go","internal/docs/handoff.go","internal/docs/collection_doc.go","internal/search/search.go","internal/ingest/ingest.go","internal/quota/quota.go"],
  cols:[
@@ -412,7 +412,8 @@ const TABLES = [
   {n:"origins", t:"jsonb", nn:1, d:"'[]'", m:16, chk:"jsonb_typeof(origins) = 'array'"},
   {n:"sync_key", t:"text", m:18},
   {n:"managed_by", t:"uuid", m:18, fk:{t:"users", c:"id", del:"NO ACTION"}},
-  {n:"replaces", t:"jsonb", m:27}],
+  {n:"replaces", t:"jsonb", m:27},
+  {n:"review_notified_for", t:"timestamptz", m:28}],
  pk:"PRIMARY KEY (id)",
  chk:["CHECK (kind <> 'handoff' OR expires_at IS NOT NULL)","CHECK (sync_key IS NULL OR kind = 'knowledge')","CHECK (managed_by IS NULL OR sync_key IS NOT NULL)"],
  idx:[{impl:1, d:"PRIMARY KEY (id)"},
@@ -433,6 +434,7 @@ const TABLES = [
   "Migration 16: <code>origins</code> is a JSON list of references to the originals the content was taken from (<code>ref</code>, <code>title</code>, <code>read_at</code>, <code>sha256</code>); Atrium stores the reference only, never the file. Changing it writes no version.",
   "Migration 18: <code>sync_key</code> is the stable key of an entry that a tool keeps up to date from an outside source (unique per space, knowledge entries only), <code>managed_by</code> the service account of that tool. Only that account changes or moves such an entry (<code>internal/docs/sync.go</code>); archiving stays possible for the usual roles. Both are empty for every entry written by a person.",
   "Migration 27: <code>replaces</code> belongs to a draft summary stored with <code>replaces</code>: the entries it is to replace, each with its version as read (a JSON list of <code>id</code> and <code>version</code>). The curator who approves the draft archives those that have not changed since; the column is then cleared. Empty for every other entry.",
+  "Migration 28: <code>review_notified_for</code> is the review date (<code>review_due_at</code>) for which the notice of the event <code>review_due</code> was made. An entry is announced once for each date, so a new date makes it due again and a restart or a second run tells nobody twice. NULL for every existing entry.",
   "Migration 23: <code>kind = 'collection'</code> is the description document of a collection: its name, description and fields, never its records. It lives in the collection's node in <code>spaces</code>, so exactly those who may read the collection see it, and <code>collections.document_id</code> points to it. It is written only by <code>internal/collections</code> (<code>internal/docs/collection_doc.go</code>), never through the knowledge tools; <code>search_knowledge</code> finds it like an entry, which makes the collection findable. <code>documents_check</code> now requires an <code>expires_at</code> for handoffs only."]},
 
 {name:"document_versions", area:"knowledge", mig:[1,11],
@@ -623,6 +625,18 @@ const TABLES = [
   "The runner claims the oldest queued job with <code>FOR UPDATE SKIP LOCKED</code>. At start it marks jobs still in <code>running</code> as <code>failed</code>.",
   "<code>admin_health</code> shows a summary and the jobs that failed in the last 24 hours.",
   "The current code registers no job kind yet; re-embedding jobs are on the roadmap. The hourly maintenance tasks (<code>expire_handoffs</code>, <code>purge_offboarded</code>, <code>oauth_cleanup</code>) run without this table."]},
+
+{name:"storage_samples", area:"jobs", mig:[29],
+ purpose:"The size of the database once a day, so that the daily report can say how fast it grows.",
+ code:["internal/storage/history.go","cmd/server/main.go"],
+ cols:[
+  {n:"day", t:"date", nn:1, pk:1},
+  {n:"database_bytes", t:"bigint", nn:1, chk:"database_bytes >= 0"}],
+ pk:"PRIMARY KEY (day)",
+ idx:[{impl:1, d:"PRIMARY KEY (day)"}],
+ notes:[
+  "One row per day (UTC) with the last size measured that day. The hourly task <code>storage_sample</code> writes it; days older than 400 are deleted in the same run, so the table holds a few hundred small rows at most.",
+  "The daily report of an instance admin compares today's size with the sample of seven days ago (or the oldest one if the history is shorter) and says the change. The sample is the size of the whole database as <code>pg_database_size</code> reports it; no table is read."]},
 
 {name:"login_allowlist", area:"allowlist", mig:[6],
  purpose:"Additional login approvals the instance admin maintains at runtime: domains, email addresses and Entra tenants.",
@@ -1059,7 +1073,7 @@ const FUNCS = [
 const LAYOUT = [
   [{a:"oauth", sub:[["oauth_tokens","oauth_clients","oauth_codes","oauth_login_states"],["oauth_consents","oauth_consent_requests"]]}, {a:"meta", sub:[["meta"]]}],
   [{a:"allowlist", sub:[["login_allowlist"]]}, {a:"users", sub:[["users","group_members","groups"],["service_tokens"]]}, {a:"quotas", sub:[["quotas"]]}],
-  [{a:"spaces", sub:[["spaces","space_members"]]}, {a:"audit", sub:[["audit_log"]]}, {a:"jobs", sub:[["jobs"]]}, {a:"collections", sub:[["collection_objects","collection_backups","collection_schemas"],["collections","collection_imports","collection_import_rows"],["collection_counts","collection_count_changes"],["collection_indexes","collection_slow_queries"]]}],
+  [{a:"spaces", sub:[["spaces","space_members"]]}, {a:"audit", sub:[["audit_log"]]}, {a:"jobs", sub:[["jobs","storage_samples"]]}, {a:"collections", sub:[["collection_objects","collection_backups","collection_schemas"],["collections","collection_imports","collection_import_rows"],["collection_counts","collection_count_changes"],["collection_indexes","collection_slow_queries"]]}],
   [{a:"knowledge", sub:[["documents"],["document_versions","chunks"]]}, {a:"skills", sub:[["skills","skill_resources"],["skill_versions"]]}, {a:"notify", sub:[["notification_events","notification_deliveries"],["notification_settings","notification_routes","notification_choices"]]}, {a:"relations", sub:[["relations"]]}]
 ];
 /*DATA-END*/

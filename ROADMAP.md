@@ -8,9 +8,9 @@ The guiding question for all knowledge features: does an assistant find the righ
 
 ## Next
 
-### Reliable knowledge (candidate for 0.10; 0.9.0 with collections and relations is released)
+### Reliable knowledge (built in 0.10.0; what is left)
 
-Summarising with `replaces` is built (see [docs/relations.md](docs/relations.md#summarising-entries)). Next come the review reminders together with the notifications they depend on.
+Summarising with `replaces` (see [docs/relations.md](docs/relations.md#summarising-entries)) and the review reminders with the notifications they depend on are built.
 
 - **Review reminders:** knowledge types, responsible people and review dates are built ([design](docs/design/knowledge-metadata.md)); overdue reviews show in entries, `list_knowledge review=due` and `whats_new`. Responsible people and curators are told when a review date has come (event `review_due`, see [notifications](#notifications)). Still open: a notice shortly before the date, and recording the last review as its own date.
 
