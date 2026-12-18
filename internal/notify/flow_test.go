@@ -1045,6 +1045,30 @@ func TestReportSaysHowMuchRoomAtriumTakesAndLeaves(t *testing.T) {
 	if strings.Contains(m["cora@x.de"], "Database size") || strings.Contains(m["cora@x.de"], "Disk space") {
 		t.Errorf("the curator is told nothing about the room: %s", m["cora@x.de"])
 	}
+	if strings.Contains(m["boss@x.de"], "Maintenance") {
+		t.Errorf("nothing to rebuild, but the report points at the maintenance: %s", m["boss@x.de"])
+	}
+	// Tables or indexes that could be rebuilt are a hint, never a reason to send the report.
+	info.Maintenance = &notify.MaintenanceHint{Objects: 3, Gain: 187 << 20}
+	if _, _, err := f.svc.SetSetting(f.ctx, "mail", notify.Patch{ReportEmpty: new(bool)}, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if m := again(); len(m) != 0 {
+		t.Fatalf("a hint about the maintenance is no reason to send the report: %v", keys(m))
+	}
+	if _, _, err := f.svc.SetSetting(f.ctx, "mail", notify.Patch{ReportEmpty: &yes}, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	m = again()
+	for _, want := range []string{"Maintenance", "3 tables or indexes take much more room than their rows justify, up to 187.0 MB", "maintenance plan"} {
+		if !strings.Contains(m["boss@x.de"], want) {
+			t.Errorf("the report lacks %q: %s", want, m["boss@x.de"])
+		}
+	}
+	if strings.Contains(m["cora@x.de"], "Maintenance") {
+		t.Errorf("the curator is told about the maintenance: %s", m["cora@x.de"])
+	}
+	info.Maintenance = nil
 	if _, _, err := f.svc.SetSetting(f.ctx, "mail", notify.Patch{ReportEmpty: new(bool)}, uuid.New()); err != nil {
 		t.Fatal(err)
 	}

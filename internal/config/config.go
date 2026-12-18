@@ -39,6 +39,8 @@ type Config struct {
 	Notifications Notifications `yaml:"notifications"`
 	// Storage says which disks the daily report of an instance admin looks at and when free space is low.
 	Storage Storage `yaml:"storage"`
+	// Maintenance sets what admin_maintenance (rebuilding bloated tables and indexes) may do.
+	Maintenance Maintenance `yaml:"maintenance"`
 	// License is opaque here: only the edition that supports a licence knows its keys (internal/edition).
 	License yaml.Node `yaml:"license"`
 }

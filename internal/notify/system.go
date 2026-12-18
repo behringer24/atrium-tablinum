@@ -20,8 +20,16 @@ type SystemInfo struct {
 	Tasks    []TaskRun
 	// Storage is nil when the server does not measure it.
 	Storage *StorageInfo
+	// Maintenance is nil when no table or index is far larger than its rows justify.
+	Maintenance *MaintenanceHint
 	// Licence is nil for an edition without a licence.
 	Licence *LicenceStatus
+}
+
+// MaintenanceHint says that tables or indexes could be rebuilt (admin_maintenance); Gain is an upper bound.
+type MaintenanceHint struct {
+	Objects int
+	Gain    int64
 }
 
 // StorageInfo is how much room the database takes and how much the disks have left.
@@ -156,6 +164,11 @@ func (s *Service) systemRows(ctx context.Context, now time.Time) []reportRow {
 	}
 	// Room taken and left
 	rows = append(rows, storageRows(info.Storage)...)
+	// Rebuilds worth asking for: information only, never a reason to send the report.
+	if h := info.Maintenance; h != nil && h.Objects > 0 {
+		rows = append(rows, reportRow{Label: "Maintenance", Value: fmt.Sprintf("%d tables or indexes take much more room than their rows justify, up to %s could be given back", h.Objects, storage.Format(h.Gain)),
+			Lines: []string{"Ask your assistant for the maintenance plan."}, Context: true})
+	}
 	// Licence
 	if l := info.Licence; l != nil {
 		v, alert := licenceLine(l, now)

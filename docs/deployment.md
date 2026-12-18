@@ -35,7 +35,7 @@ The server must not run as the database's superuser: a flaw in it, or anybody wh
 | Account | Does | Cannot |
 |---|---|---|
 | `atrium_app` (the server, `database.url`) | Read and write the data, append to the audit log | Change the schema, create or drop tables, switch triggers off, alter or delete an audit entry, read the migration list |
-| `atrium_migrate` (`database.migration_url`) | Owns the schema, runs the migrations at start, and builds and drops the indexes on fields that admins of collections ask for | Nothing else is run with it |
+| `atrium_migrate` (`database.migration_url`) | Owns the schema, runs the migrations at start, builds and drops the indexes on fields that admins of collections ask for, and rebuilds bloated tables and indexes when an instance admin asks for it (`admin_maintenance`) | Nothing else is run with it |
 
 **With the compose setup nothing is left to do.** The service `db-init` runs `scripts/db-roles.sql` as the superuser before the server starts, creates the accounts with the passwords `APP_DB_PASSWORD` and `MIGRATE_DB_PASSWORD` from `.env`, and exits; the server gets `DATABASE_URL` (the first account) and `DATABASE_MIGRATION_URL` (the second) from the same file. The script changes nothing that is already right, so it is safe on every start. A new installation starts hardened from its first start. The superuser's password (`POSTGRES_PASSWORD`) is used only by `postgres`, `db-init` and the backup.
 
