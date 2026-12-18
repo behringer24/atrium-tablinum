@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -46,7 +47,11 @@ func (s *Server) reviewKnowledge(ctx context.Context, c *call, in reviewIn) (rev
 		return reviewOut{}, userErr("decision must be approve or reject.")
 	}
 	if approve && !in.Confirm {
-		return reviewOut{}, userErr("Approval makes the entry visible to all readers of the space: present the draft to the user, ask for their confirmation and then call again with confirm=true.")
+		msg := "Approval makes the entry visible to all readers of the space: present the draft to the user, ask for their confirmation and then call again with confirm=true."
+		if srcs, err := s.Docs.PendingSources(ctx, c.Actor, id); err == nil && len(srcs) > 0 {
+			msg += " This draft is a summary: approving it also archives the entries it replaces (" + titleList(srcs) + "). Tell the user."
+		}
+		return reviewOut{}, userErr(msg)
 	}
 	d, err := s.Docs.Review(ctx, c.Actor, docs.ReviewParams{ID: id, Approve: approve, Note: in.Note})
 	if err != nil {
@@ -57,8 +62,20 @@ func (s *Server) reviewKnowledge(ctx context.Context, c *call, in reviewIn) (rev
 		return reviewOut{}, err
 	}
 	msg := "The draft has been approved and is now visible to all readers of the space."
+	if d.SourcesArchived > 0 {
+		msg += fmt.Sprintf(" The %d entries it replaces were archived (restorable; the relation derived_from remembers them).", d.SourcesArchived)
+	}
 	if !approve {
 		msg = "The draft has been returned with your note. The author sees it on the entry and can revise it, after which it goes back into review."
 	}
 	return reviewOut{Message: msg, Document: info}, nil
+}
+
+// titleList names entries by their titles for a message to the assistant.
+func titleList(list []docs.Document) string {
+	titles := make([]string, len(list))
+	for i, d := range list {
+		titles[i] = fmt.Sprintf("%q", d.Title)
+	}
+	return strings.Join(titles, ", ")
 }

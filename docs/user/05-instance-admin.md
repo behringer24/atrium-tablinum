@@ -342,6 +342,7 @@ Notifications tell people that something waits for them, or that their rights ch
 | `draft_waiting`: an entry or skill waits for review | the curators and admins of the space; you as instance admin only if the space has no admin of its own |
 | `draft_approved`, `draft_returned`: a curator decided on a draft | its author |
 | `item_received`: somebody sent an entry or skill to a personal space | the owner of that space |
+| `review_due`: the review date of an entry has come (once for each date) | its responsible person, or the curators and admins of the space when nobody is named or they have left |
 | `health_changed`: a check of `admin_health` changed between ok and failing | the instance admins |
 | `member_changed`: a person was added to a team space, their role in it changed or they were removed | that person only |
 | `instance_admin_changed`: the instance admin right was granted or revoked | the person and the other instance admins |
@@ -356,10 +357,10 @@ A mail says that something waits ("3 drafts wait for review in the space Operati
 
 **The daily report.** Apart from the events, a mail connection can send a **report** once a day: the figures of the last 24 hours and what waits, for each person by their role. It is chosen on its own: *"Send the daily report through the connection mail at 07:00."* (`admin_notifications set` with `report`, `report_at` in UTC and `report_empty`; your assistant asks you to confirm). It works with no event switched on and changes nothing about the instant notices.
 
-- **Instance admins** get the figures of the instance: knowledge entries and skills (new, changed, archived, deleted), drafts that wait and for how long, decisions, entries whose review date has passed, new accounts, changed roles, new and archived spaces, failing health checks, notices that were given up and spaces that are nearly full. Below them stands a block **System**: how far the indexing is (for example *632 of 732 sections embedded (86 %), 100 new waiting*), when each background task last ran (and an error, if it had one), and the licence (edition, licensee, end of the term). Only you and the other instance admins get this block.
+- **Instance admins** get the figures of the instance: knowledge entries and skills (new, changed, archived, deleted), drafts that wait and for how long, decisions, entries whose review date has passed, new accounts, changed roles, new and archived spaces, failing health checks, notices that were given up and spaces that are nearly full. Below them stands a block **System**: how far the indexing is (for example *632 of 732 sections embedded (86 %), 100 new waiting*), when each background task last ran (and an error, if it had one), **how much room Atrium takes and how much is left** (the size of the database with its three largest tables and how it changed over the last days, and the free space of the disk the server runs on; see [Disk space and database size](#disk-space-and-database-size)), and the licence (edition, licensee, end of the term). Only you and the other instance admins get this block.
 - **Space admins** get a part for each space they administer, **curators** a part with what concerns the review. Somebody with several roles gets one mail with a part for each space.
 - **Only counts:** no title, no text of an entry, no name of a person. Personal spaces are not counted at all. What a person gets is worked out with their rights when the mail is made, so somebody who lost a role gets nothing.
-- **A report with nothing in it is not sent.** Nobody gets a mail that says that nothing happened. The block **System** does not change that: it is added when the report is sent for another reason. **One thing always sends it:** a licence that ends within 14 days, or that has ended or does not apply any more. If you want the mail as a sign that the server is alive, set `report_empty` for the connection.
+- **A report with nothing in it is not sent.** Nobody gets a mail that says that nothing happened. The block **System** does not change that: it is added when the report is sent for another reason. **Two things always send it:** a licence that ends within 14 days, or that has ended or does not apply any more, and a disk that is running low (see [Disk space and database size](#disk-space-and-database-size)). If you want the mail as a sign that the server is alive, set `report_empty` for the connection.
 - **To see it first:** *"Send me the daily report through the connection mail."* (`admin_notifications report`, with confirmation) sends the report of the last 24 hours to your own address at once.
 - The time is UTC. Switching the report on, or moving its time, starts with the next occurrence of that time.
 
@@ -445,6 +446,24 @@ Two settings in `config.yaml` (`audit:`) let you keep the audit log where the se
 
 *"Show the Atrium health."* (`admin_health`) reports the database, the embedding service, background jobs and tasks, and the edition. The TLS certificate is managed by the proxy and not checked by Atrium, so monitor its expiry there. `/healthz` and `/readyz` are for monitoring tools; `/readyz` answers only `ok` or `not ready`, and the reason is in the log and in `admin_health`.
 
+### Disk space and database size
+
+The daily report of an instance admin (block **System**, see [Notifications](#notifications)) answers two questions: how much room does Atrium take, and how much is left?
+
+- **Database size.** What Postgres counts for the database: entries and their sections, the vectors for the search, records of collections, the audit log, the outbox of notices, and all indexes. The report names the three largest tables, so that you see where the room goes (for example *chunks 3.0 GB, audit_log 1.0 GB, documents 256.0 MB*). It reads names and sizes, no content. The embedding model files, the container images, backups and logs are not part of it.
+- **How fast it grows.** Once an hour the server notes the size of the database, one value per day (UTC), for 400 days. The report names the change since the day seven days ago, or since the oldest day it has when there is less history: *5.5 GB, +512.0 MB in 7 days*. A database that shrank (entries deleted, space given back) shows a minus. In the first day after an update there is no history yet and nothing is said. This works the same for every kind of database, also for a managed service without a size limit.
+- **Disk space (server).** The free space and the size of the disk the **server** runs on (in a container: the disk of the host that keeps the images and, with the shipped compose file, the volume of the database), for example */: 40.0 GB of 160.0 GB free (25 %)*. Free is what a process without special rights can still use, so what other programs on the same disk have taken is already counted. Postgres cannot tell its disk: it knows what the database uses, not what the disk has left.
+- **Running low** is when less than `storage.warn_free_percent` of a disk (15 % by default) or less than `storage.warn_free_gb` gigabytes (2 by default) are free. A disk running low is marked in the report and **is a reason to send it**, also when nothing else happened. With both set to 0 the figures stay information only.
+- **A database on another disk or host.** The server can only measure what it sees. If the database files live on another disk of the same machine, mount any directory of that disk into the server container and name its path in `storage.disk_paths` (the paths are listed one after another in the report). Do not mount the database files themselves. For a database on another host or a managed service the disk is not visible, and the line then shows the disk of the server, not that of the database. Some managed services have no size limit to be full at all. What Atrium can say there is the size and how fast it grows; the free space is what your host's or provider's monitoring tells you, and with the growth you can tell how long it lasts.
+- **Needs the report.** The figures come with the daily report, so notifications and the report have to be switched on for a mail connection. `admin_support_bundle` also shows the database size.
+
+```yaml
+storage:
+  disk_paths: []          # empty: the disk the server runs on
+  warn_free_percent: 15   # 0 = no warning by share
+  warn_free_gb: 2         # 0 = no warning by size
+```
+
 ### Support information
 
 *"Collect the Atrium support information."* (`admin_support_bundle`) gathers what support needs in one answer: version and build, health, the versions of Go, Postgres and pgvector, the migration, the database size, counts of users, spaces, entries, skills and audit entries, and the settings of `config.yaml`. It contains **no content, no names of people or spaces and no secrets**: settings appear by a fixed list, without passwords, keys, client IDs, addresses of other systems, allowed domains or the organisation's texts. Read it before you pass it on. Each call is audited as `support_bundle`.
@@ -511,6 +530,7 @@ Search uses an embedding service you choose (your own TEI server, OpenAI-compati
 - Update regularly (see changelog security notes). Keep the host, proxy and database current.
 - Treat the **database and backups** as sensitive: they contain everything, including personal spaces.
 - Do not set `dev_mode` outside a developer's machine.
+- Run a proxy that offers the hybrid TLS key exchange X25519MLKEM768 and protect the database and backups with disk encryption ([Transport security and post-quantum readiness](../deployment.md#transport-security-and-post-quantum-readiness)).
 
 **Incident playbook.**
 
@@ -579,6 +599,8 @@ Search uses an embedding service you choose (your own TEI server, OpenAI-compati
 
 **Can I see who searched for what?** Searches are logged, but with the query text only when the search did not include the user's personal space (for example when the assistant restricted it to team spaces); otherwise only the number of hits is kept. Search events are not tied to a space, and reads of single entries are not logged.
 
+**Is Atrium safe against quantum computers?** Atrium holds no private keys or signed tokens of its own: its tokens are random values stored as SHA-256 hashes, and its link signatures are HMAC-SHA256, which quantum computers do not weaken in a practical way. What is exposed is the public-key cryptography of the connections (TLS key exchange and certificates, and the signatures of your login provider), which belongs to your proxy, your tunnel and your provider. Make sure the proxy offers the hybrid key exchange X25519MLKEM768; the bundled nginx does. Details and a check command: [Transport security and post-quantum readiness](../deployment.md#transport-security-and-post-quantum-readiness).
+
 **How do I see who may do what?** Ask for the rights report (`admin_rights_report`): every team space with its default role and all members and groups, plus the instance admins.
 
 **How do I make someone an instance admin?** Ask your assistant: *"Make maria@example.com an instance admin."* (`admin_instance_admins`, `grant`). The person must have logged in once and gets the tools at the next connection of their assistant. Addresses in `auth.bootstrap_admins` stay instance admins whatever is done through the tool.
@@ -620,6 +642,8 @@ Search uses an embedding service you choose (your own TEI server, OpenAI-compati
 **How do I give a team more room for records?** *"Allow the Sales space 2,000,000 records in its collections."* (`admin_quotas`, `objects`; `collections` and `object_bytes` work the same way). No restart is needed.
 
 **Do I have to change the reverse proxy for collections?** Only for the one-time upload links of imports, which carry a whole file to `/import/`. The bundled nginx and the example Caddyfile already allow it; for your own proxy see [Uploads behind a reverse proxy](#uploads-behind-a-reverse-proxy).
+
+**How much room does Atrium take, and when will the disk be full?** The daily report says what the database takes and what is left on the disk (see [Disk space and database size](#disk-space-and-database-size)). It shows today's size and its change over the last days, not a forecast: set that growth against the free space of the disk and you know how long it lasts. A disk running low sends the report on its own.
 
 **Are collections in the backup and the export?** In the database backup, yes. In `export_knowledge`, yes, as JSON with schema and manifest, for the collections the exporting admin manages. One collection on its own, also as CSV, is exported with `export_objects` (*"Export the collection partners as CSV."*), by the admins of the collection.
 

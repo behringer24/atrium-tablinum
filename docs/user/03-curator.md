@@ -64,6 +64,8 @@ What to check:
 
 Good return notes are specific, short and say what would make it approvable. The note is deleted when the author resubmits; the audit log keeps only the decision.
 
+**Summaries.** A draft may be a summary that replaces other entries of the space (*store_knowledge* with `replaces`). Your assistant tells you which ones before you confirm: approving the draft archives them (restorable, with the relation `derived_from`). An entry that was changed since the summary was written is left alone. Check that the summary really contains what the sources said before you approve.
+
 Every review increases the entry's version. The audit log records approvals and returns (without the note).
 
 ### Curators and their own drafts
@@ -82,7 +84,7 @@ Curators change what authors cannot:
 - **Merge duplicates.** Update the better entry, archive the other.
 - **Declare binding rules.** *"Make the entry 'Travel policy' a rule."* (`update_knowledge` with `type=rule`). Only curators and admins of the space set or remove the type `rule`, and from then on only they change the entry, also in spaces without approval, and move it (with curator rights in both spaces). Use it for what really binds; a recommendation is not a rule. Readers' assistants name the type in their answers.
 - **Originals.** Entries can carry references to the files or pages they came from (`origins`); Atrium stores only the reference. When you check an entry, open the original with your own access and compare; if it has changed or is gone, update the entry or the reference.
-- **Responsible people and review dates.** Name who answers for an entry (`owner`) and when it is to be checked (`review_due`). *"Which reviews are overdue in Support?"* (`list_knowledge` with `review=due`); `whats_new` shows the count per space you curate. A responsible person who left stays named as `former` until a space admin reassigns the entries.
+- **Responsible people and review dates.** Name who answers for an entry (`owner`) and when it is to be checked (`review_due`). *"Which reviews are overdue in Support?"* (`list_knowledge` with `review=due`); `whats_new` shows the count per space you curate. With notifications on, you also get a notice when the review date of an entry in your space has come and nobody is named as responsible (or they have left). A responsible person who left stays named as `former` until a space admin reassigns the entries.
 - **Restoring**: when an author restores an approved entry in a space with approval, it goes back to review as a draft, so the archive is no way around approval. When a curator restores it, it stays approved.
 
 Permanent deletion of entries is for space admins, for example for personal data that must go.

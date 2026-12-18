@@ -241,6 +241,7 @@ func (s *Server) serverFor(r *http.Request) *mcp.Server {
 		caps.AddExtension(skillsExtension, nil)
 	}
 	ms := mcp.NewServer(&mcp.Implementation{Name: s.set.ProductName, Icons: s.icons()}, &mcp.ServerOptions{Instructions: s.instructionsFor(r.Context(), a), Capabilities: caps, SetCacheable: privateCacheable})
+	ms.AddReceivingMiddleware(leanToolList)
 	s.registerUserTools(ms)
 	if s.Skills != nil {
 		s.registerSkillResources(ms)

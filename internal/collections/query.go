@@ -655,13 +655,14 @@ type Aggregation struct {
 	Limit  int
 }
 
-// Group is one group of an aggregation. Values are exact decimals as text, so that no rounding of the
-// client changes them.
+// Group is one group of an aggregation. Key is empty when the query has no group_by. Metrics holds
+// exact decimals as text, so that no rounding of the client changes them.
 type Group struct {
 	Key     map[string]any `json:"key,omitempty"`
 	Count   int            `json:"count"`
 	Metrics map[string]any `json:"metrics,omitempty"`
-	// Values counts per metric the records that had a value for it (the others are left out of it).
+	// Values counts per metric name the records of the group that had a value for it (the others are
+	// left out of the metric). It does not hold the values of the group fields; those are in Key.
 	Values map[string]int `json:"values,omitempty"`
 }
 

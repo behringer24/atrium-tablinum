@@ -31,6 +31,9 @@ const (
 	DraftReturned Kind = "draft_returned" // a curator returned a draft: told is its author
 	ItemReceived  Kind = "item_received"  // something was sent to a personal space: told is its owner
 	HealthChanged Kind = "health_changed" // a check of admin_health changed state: told are the instance admins
+	// ReviewDue: the review date of an approved entry has come. Told is the responsible person, or the
+	// curators and admins of the space when there is none (or they have left).
+	ReviewDue Kind = "review_due"
 	// MemberChanged: a person was added to a team space, their role in it changed, or they were removed.
 	// Told is that person. Detail is "added <role>", "changed <from> <to>" or "removed <role>".
 	MemberChanged Kind = "member_changed"
@@ -51,6 +54,7 @@ var Kinds = []KindInfo{
 	{DraftApproved, "A draft was approved. Told: its author."},
 	{DraftReturned, "A draft was returned to its author. Told: the author."},
 	{ItemReceived, "Somebody sent an entry or skill to a personal space. Told: its owner."},
+	{ReviewDue, "The review date of an entry has come. Told: its responsible person, or the curators and admins of the space."},
 	{HealthChanged, "A check of admin_health changed between ok and failing. Told: the instance admins."},
 	{MemberChanged, "A person was added to a team space, their role in it changed or they were removed. Told: that person."},
 	{InstanceAdminChanged, "The instance admin right was granted or revoked. Told: the person and the other instance admins."},

@@ -99,6 +99,8 @@ type Document struct {
 	// IndexPending is set by Store and Update only: how many sections of the entry were saved without
 	// a vector and wait for the background task. Until then they are found by full text only.
 	IndexPending int
+	// SourcesArchived is set by Review when approving a summary: how many entries it replaced.
+	SourcesArchived int
 }
 
 // Knowledge types. Only curators and admins of a team space set or change a rule.

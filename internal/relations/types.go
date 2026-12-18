@@ -17,6 +17,8 @@ type Type struct {
 	// Description says in one line when to use the type; the tool descriptions and docs/relations.md
 	// repeat it.
 	Description string
+	// ServerOnly marks a type that Atrium writes itself; tools may neither add nor remove it.
+	ServerOnly bool
 }
 
 // catalogue is the fixed list of types. A new type is a change of the code and of docs/relations.md, so
@@ -34,7 +36,13 @@ var catalogue = []Type{
 		Description: "the source supports a statement or a decision in the target"},
 	{Name: "related_to", Label: "is related to", Inverse: "is related to", Symmetric: true,
 		Description: "the two belong together without a direction; use a more exact type where one fits"},
+	// Written when an entry is stored with replaces: the summary is the source, each entry it replaced a target.
+	{Name: TypeDerivedFrom, Label: "is derived from", Inverse: "was summarised in", ServerOnly: true,
+		Description: "the source is a summary of the target, which it replaced"},
 }
+
+// TypeDerivedFrom is the type of the relation between a summary and the entries it replaced.
+const TypeDerivedFrom = "derived_from"
 
 // Types returns the catalogue in a stable order.
 func Types() []Type {
@@ -53,10 +61,17 @@ func lookupType(name string) (Type, bool) {
 }
 
 // TypeNames lists the names of the catalogue, comma-separated.
-func TypeNames() string {
-	names := make([]string, len(catalogue))
-	for i, t := range catalogue {
-		names[i] = t.Name
+func TypeNames() string { return typeNames(false) }
+
+// WritableTypeNames lists the types tools may add or remove.
+func WritableTypeNames() string { return typeNames(true) }
+
+func typeNames(writable bool) string {
+	var names []string
+	for _, t := range catalogue {
+		if !writable || !t.ServerOnly {
+			names = append(names, t.Name)
+		}
 	}
 	sort.Strings(names)
 	return strings.Join(names, ", ")

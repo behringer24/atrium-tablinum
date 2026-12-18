@@ -37,6 +37,12 @@ type StoreParams struct {
 	ReviewDue *time.Time
 	// Origins are references to the originals the knowledge was taken from (see NormalizeOrigins).
 	Origins []Origin
+	// Replaces names approved entries of the same space that the new entry sums up (at most MaxReplaces).
+	// Without ConfirmReplace nothing is stored and the result lists the entries; with it the summary is
+	// stored and the sources are archived in the same transaction, or, when the caller may not archive
+	// them all (or the summary is a draft), when a curator approves the draft.
+	Replaces       []uuid.UUID
+	ConfirmReplace bool
 
 	// syncKey and managedBy are set by Sync only: the stable key of an entry that a tool keeps up to
 	// date, and the account of that tool.
@@ -64,6 +70,13 @@ func checkMeta(sp spaces.Space, role authz.Role, typ string, owner *uuid.UUID) e
 type StoreResult struct {
 	Document   *Document
 	Duplicates []ingest.Duplicate
+	// Replacing lists the entries a summary would replace, when Replaces was set without ConfirmReplace;
+	// nothing was stored then.
+	Replacing []Document
+	// SourcesArchived counts the sources archived with the summary; SourcesPending those that wait for the
+	// approval of the draft summary.
+	SourcesArchived int
+	SourcesPending  int
 }
 
 // writableSpace checks that the actor may write to the space and returns it.
@@ -137,6 +150,15 @@ func (s *Store) Store(ctx context.Context, a Actor, p StoreParams) (StoreResult,
 	if err != nil {
 		return StoreResult{}, err
 	}
+	var srcs []Document
+	if len(p.Replaces) > 0 {
+		if srcs, err = s.replaceSources(ctx, a, sp, p.Replaces); err != nil {
+			return StoreResult{}, err
+		}
+		if !p.ConfirmReplace {
+			return StoreResult{Replacing: srcs}, nil
+		}
+	}
 	if err := s.checkQuota(ctx, sp, 1, int64(len(n.Content))); err != nil {
 		return StoreResult{}, err
 	}
@@ -156,12 +178,21 @@ func (s *Store) Store(ctx context.Context, a Actor, p StoreParams) (StoreResult,
 				return StoreResult{}, err
 			}
 		}
+		// A summary is very similar to what it replaces; that is no reason to stop.
+		dups = withoutSources(dups, srcs)
 		if len(dups) > 0 {
 			return StoreResult{Duplicates: dups}, nil
 		}
 	}
 
 	status := statusFor(sp, role, p.Draft)
+	// Whoever may not archive the sources stores the summary as a draft; the curator archives them when
+	// releasing it. A personal space is always its owner's.
+	for _, d := range srcs {
+		if status == "approved" && !canArchive(a, sp, role, d) {
+			status = "draft"
+		}
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return StoreResult{}, err
@@ -182,8 +213,14 @@ VALUES ($1, 'knowledge', $2, $3, $4, $5, $6, $7, $6, $8, $9, $10, $11, NULLIF($1
 	if err := s.ing.ReplaceChunks(ctx, tx, id, prep); err != nil {
 		return StoreResult{}, err
 	}
-	if err := record(ctx, tx, a, "store", sp, id, map[string]any{"status": status, "type": p.Type}); err != nil {
+	if err := record(ctx, tx, a, "store", sp, id, storeDetails(status, p.Type, len(srcs))); err != nil {
 		return StoreResult{}, err
+	}
+	archived := 0
+	if len(srcs) > 0 {
+		if archived, err = s.applyReplaces(ctx, tx, a, sp, id, n.Title, srcs, status == "approved"); err != nil {
+			return StoreResult{}, err
+		}
 	}
 	if status == "draft" {
 		if err := s.noticeDraft(ctx, tx, a, sp, id); err != nil {
@@ -195,7 +232,11 @@ VALUES ($1, 'knowledge', $2, $3, $4, $5, $6, $7, $6, $8, $9, $10, $11, NULLIF($1
 		return StoreResult{}, err
 	}
 	doc.IndexPending = prep.Pending
-	return StoreResult{Document: &doc}, tx.Commit(ctx)
+	res := StoreResult{Document: &doc, SourcesArchived: archived}
+	if status == "draft" {
+		res.SourcesPending = len(srcs)
+	}
+	return res, tx.Commit(ctx)
 }
 
 type UpdateParams struct {
@@ -620,3 +661,29 @@ FROM documents WHERE space_id = $1 AND status <> 'archived' AND (expires_at IS N
 
 // handoffExpiry converts a TTL in days to an absolute time.
 func handoffExpiry(days int) time.Time { return time.Now().Add(time.Duration(days) * 24 * time.Hour) }
+
+func storeDetails(status, typ string, replaces int) map[string]any {
+	d := map[string]any{"status": status, "type": typ}
+	if replaces > 0 {
+		d["replaces"] = replaces
+	}
+	return d
+}
+
+// withoutSources drops the duplicates that are the sources of a summary.
+func withoutSources(dups []ingest.Duplicate, srcs []Document) []ingest.Duplicate {
+	if len(srcs) == 0 {
+		return dups
+	}
+	skip := map[uuid.UUID]bool{}
+	for _, d := range srcs {
+		skip[d.ID] = true
+	}
+	var out []ingest.Duplicate
+	for _, d := range dups {
+		if !skip[d.ID] {
+			out = append(out, d)
+		}
+	}
+	return out
+}

@@ -37,6 +37,8 @@ type Config struct {
 	Collections Collections `yaml:"collections"`
 	// Notifications are the connections that notices go through; off by default.
 	Notifications Notifications `yaml:"notifications"`
+	// Storage says which disks the daily report of an instance admin looks at and when free space is low.
+	Storage Storage `yaml:"storage"`
 	// License is opaque here: only the edition that supports a licence knows its keys (internal/edition).
 	License yaml.Node `yaml:"license"`
 }
@@ -337,6 +339,7 @@ func Defaults() Config {
 		},
 		Skills:  Skills{PersonalMaxSkills: 50, PersonalMaxBytes: 5 << 20, MaxVersionsPerSkill: 100, TeamMaxSkills: 300, TeamMaxBytes: 50 << 20},
 		Sharing: Sharing{MaxPendingPerRecipient: 20, MaxPendingPerSender: 3},
+		Storage: Storage{WarnFreePercent: 15, WarnFreeGB: 2},
 		Collections: Collections{
 			PersonalMaxCollections: 10, PersonalMaxObjects: 50000, PersonalMaxBytes: 50 << 20,
 			TeamMaxCollections: 50, TeamMaxObjects: 1000000, TeamMaxBytes: 1 << 30,
@@ -581,6 +584,7 @@ func (c *Config) Validate() error {
 		add("sharing.enabled needs spaces.personal.enabled: received items land in the personal space")
 	}
 	c.Notifications.validate(add)
+	c.Storage.validate(add)
 
 	if len(errs) > 0 {
 		return fmt.Errorf("invalid configuration:\n  - %s", strings.Join(errs, "\n  - "))

@@ -986,3 +986,123 @@ func TestTheMailSaysHowToChooseOnlyWhenTheEditionLetsPeopleChoose(t *testing.T) 
 		t.Errorf("with the feature the mail says how to choose: %s", m)
 	}
 }
+
+func TestReportSaysHowMuchRoomAtriumTakesAndLeaves(t *testing.T) {
+	f := newFlow(t)
+	ops, err := f.spaces.CreateTeam(f.ctx, spaces.CreateParams{Slug: "ops", Name: "Operations", DefaultRole: authz.Reader})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.actor("boss@x.de")
+	_ = f.member(ops, f.actor("cora@x.de"), authz.Curator)
+	if _, err := f.pool.Exec(f.ctx, `UPDATE users SET created_at = now() - interval '10 days'`); err != nil {
+		t.Fatal(err)
+	}
+	const gb = int64(1) << 30
+	st := &notify.StorageInfo{
+		DatabaseBytes:   5*gb + gb/2,
+		Largest:         []notify.TableSize{{Name: "chunks", Bytes: 3 * gb}, {Name: "audit_log", Bytes: gb}, {Name: "documents", Bytes: gb / 4}},
+		Disks:           []notify.DiskSpace{{Path: "/", Total: uint64(160 * gb), Free: uint64(40 * gb)}},
+		WarnFreePercent: 15, WarnFreeBytes: uint64(2 * gb),
+	}
+	info := notify.SystemInfo{Storage: st}
+	f.svc.SetSystem(func(context.Context) (notify.SystemInfo, error) { return info, nil })
+	f.clock = 2 * time.Hour
+	at := time.Now().Add(2*time.Hour - time.Minute).UTC().Format("15:04")
+	yes := true
+	if _, _, err := f.svc.SetSetting(f.ctx, "mail", notify.Patch{Report: &yes, ReportAt: &at}, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	again := func() map[string]string {
+		t.Helper()
+		f.mails = nil
+		if _, err := f.pool.Exec(f.ctx, `UPDATE notification_settings SET report_last = now() - interval '2 days' WHERE connection = 'mail'`); err != nil {
+			t.Fatal(err)
+		}
+		f.run()
+		return f.mailTo()
+	}
+
+	// Plenty of room is information only: with nothing else to say the report is not sent.
+	if m := again(); len(m) != 0 {
+		t.Fatalf("room that is left is no reason to send the report: %v", keys(m))
+	}
+
+	// A connection that sends empty reports shows what Atrium takes and what is left.
+	if _, _, err := f.svc.SetSetting(f.ctx, "mail", notify.Patch{ReportEmpty: &yes}, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	m := again()
+	for _, want := range []string{"Database size: 5.5 GB", "5.5 GB", "Largest tables: chunks 3.0 GB, audit_log 1.0 GB, documents 256.0 MB",
+		"Disk space (server)", "/: 40.0 GB of 160.0 GB free (25 %)"} {
+		if !strings.Contains(m["boss@x.de"], want) {
+			t.Errorf("the report lacks %q: %s", want, m["boss@x.de"])
+		}
+	}
+	if strings.Contains(m["boss@x.de"], "running low") {
+		t.Errorf("40 of 160 GB is not low: %s", m["boss@x.de"])
+	}
+	if strings.Contains(m["cora@x.de"], "Database size") || strings.Contains(m["cora@x.de"], "Disk space") {
+		t.Errorf("the curator is told nothing about the room: %s", m["cora@x.de"])
+	}
+	if _, _, err := f.svc.SetSetting(f.ctx, "mail", notify.Patch{ReportEmpty: new(bool)}, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Less than the share free is a reason to send, and the mail says which disk.
+	st.Disks = []notify.DiskSpace{{Path: "/", Total: uint64(160 * gb), Free: uint64(10 * gb)}, {Path: "/pgdata", Total: uint64(500 * gb), Free: uint64(300 * gb)}}
+	m = again()
+	if !strings.Contains(m["boss@x.de"], "/: 10.0 GB of 160.0 GB free (6 %), running low") || strings.Contains(m["boss@x.de"], "/pgdata: 300.0 GB of 500.0 GB free (60 %), running low") {
+		t.Errorf("only the disk that runs low is called low: %v", m["boss@x.de"])
+	}
+	if !strings.Contains(m["boss@x.de"], "/pgdata: 300.0 GB of 500.0 GB free (60 %)") {
+		t.Errorf("every disk is listed: %v", m["boss@x.de"])
+	}
+
+	// Less than the size free is a reason too, even on a big disk and with the share not checked.
+	st.WarnFreePercent = 0
+	st.Disks = []notify.DiskSpace{{Path: "/", Total: uint64(1000 * gb), Free: uint64(gb + gb/2)}}
+	m = again()
+	if !strings.Contains(m["boss@x.de"], "/: 1.5 GB of 1000.0 GB free (less than 1 %), running low") {
+		t.Errorf("1.5 GB left is low by size: %v", m["boss@x.de"])
+	}
+
+	// With both checks off nothing is low.
+	st.WarnFreeBytes = 0
+	if m = again(); len(m) != 0 {
+		t.Errorf("with both warnings off the room is information only: %v", keys(m))
+	}
+
+	// How the size changed over the days the server has a record of; without a record nothing is said.
+	if _, _, err := f.svc.SetSetting(f.ctx, "mail", notify.Patch{ReportEmpty: &yes}, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		g    *notify.DatabaseGrowth
+		want string
+	}{
+		{&notify.DatabaseGrowth{Bytes: gb / 2, Days: 7}, "Database size: 5.5 GB, +512.0 MB in 7 days"},
+		{&notify.DatabaseGrowth{Bytes: -gb, Days: 3}, "Database size: 5.5 GB, -1.0 GB in 3 days"},
+		{&notify.DatabaseGrowth{Bytes: 0, Days: 1}, "Database size: 5.5 GB, unchanged in 1 day"},
+		{nil, "Database size: 5.5 GB\r\n"},
+	} {
+		st.Growth = c.g
+		if m = again(); !strings.Contains(m["boss@x.de"], c.want) {
+			t.Errorf("the report lacks %q: %s", c.want, m["boss@x.de"])
+		}
+	}
+	st.Growth = nil
+
+	// A disk that cannot be read and a database size that cannot be read are said so, and are no reason to send.
+	st.Disks = []notify.DiskSpace{{Path: "/gone", Err: "no such file or directory"}}
+	st.DatabaseErr = "permission denied"
+	if _, _, err := f.svc.SetSetting(f.ctx, "mail", notify.Patch{ReportEmpty: &yes}, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	m = again()
+	for _, want := range []string{"Database size", "could not be read: permission denied", "/gone: cannot be read (no such file or directory)"} {
+		if !strings.Contains(m["boss@x.de"], want) {
+			t.Errorf("the report lacks %q: %s", want, m["boss@x.de"])
+		}
+	}
+}

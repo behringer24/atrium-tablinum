@@ -83,6 +83,15 @@ func (s *Store) Review(ctx context.Context, a Actor, p ReviewParams) (Document, 
 		return Document{}, err
 	}
 	details := map[string]any{"version": version}
+	archived := 0
+	if p.Approve {
+		if archived, err = s.releaseReplaces(ctx, tx, a, sp, p.ID); err != nil {
+			return Document{}, err
+		}
+		if archived > 0 {
+			details["sources_archived"] = archived
+		}
+	}
 	if own {
 		details["self"] = true
 	}
@@ -105,5 +114,6 @@ func (s *Store) Review(ctx context.Context, a Actor, p ReviewParams) (Document, 
 	if err != nil {
 		return Document{}, err
 	}
+	doc.SourcesArchived = archived
 	return doc, tx.Commit(ctx)
 }

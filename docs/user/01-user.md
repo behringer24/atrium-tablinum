@@ -146,6 +146,7 @@ In your personal space you are the admin, so you can create collections for your
 A search finds what is similar; it cannot tell you exactly which contacts and contracts belong to a customer, or which entries describe a product. Colleagues can state such connections as **relations**: a link from one thing to another with a type, between entries, records of collections and collections. Your assistant reads them from both ends.
 
 - *"What belongs to the partner P-10042?"* or *"Which entries describe the customer Alpha GmbH?"* (`list_relations`) lists the relations with their type, read from where you ask (*"has contact"*, *"is described by"*), and names the other end. The assistant then reads that end (`get_knowledge`, `query_objects`).
+- When the assistant reads an entry or a few records, it can ask for their relations in the same call (`include_relations`) and so needs no second one; the same rule applies, you see only what you may read at both ends.
 - The types are the same everywhere: `belongs_to`, `contact_of`, `contract_of`, `describes`, `evidence_for` and `related_to`.
 - **You see a relation only when you may read both of its ends.** A link to a space you cannot read, to a draft you may not see, to an archived entry or to somebody's personal space simply does not show; nothing tells you that it exists. A colleague with other rights may see more.
 - A relation is a statement by a colleague, not proof. Before you rely on it, let the assistant read both ends; the answer should name what is linked and never invent links that are not there.

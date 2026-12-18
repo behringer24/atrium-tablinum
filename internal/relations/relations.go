@@ -159,15 +159,18 @@ func (e *end) auditSpace() uuid.UUID {
 // resolver loads ends for one caller and keeps what it found, so that a call that names the same end, the
 // same collection or the same space many times reads it once. A nil end means: not visible to the caller.
 type resolver struct {
-	s      *Store
-	a      docs.Actor
-	ends   map[Endpoint]*end
-	cols   map[uuid.UUID]*collections.Collection
-	spaces map[uuid.UUID]*spaces.Space
+	s    *Store
+	a    docs.Actor
+	ends map[Endpoint]*end
+	// archived holds archived entries that are the sources of a summary (type derived_from): whoever may
+	// restore them sees them there and nowhere else.
+	archived map[Endpoint]*end
+	cols     map[uuid.UUID]*collections.Collection
+	spaces   map[uuid.UUID]*spaces.Space
 }
 
 func (s *Store) newResolver(a docs.Actor) *resolver {
-	return &resolver{s: s, a: a, ends: map[Endpoint]*end{}, cols: map[uuid.UUID]*collections.Collection{}, spaces: map[uuid.UUID]*spaces.Space{}}
+	return &resolver{s: s, a: a, ends: map[Endpoint]*end{}, archived: map[Endpoint]*end{}, cols: map[uuid.UUID]*collections.Collection{}, spaces: map[uuid.UUID]*spaces.Space{}}
 }
 
 // get returns the end, nil when the caller cannot see it. resolve must have loaded it.
@@ -408,4 +411,70 @@ func decode(raw []byte) (map[string]any, error) {
 		return nil, err
 	}
 	return m, nil
+}
+
+// endOf returns the end of a listed relation as the caller sees it: the visible end, or for the target
+// of a derived_from relation an archived source the caller may restore. Nil: not visible.
+func (r *resolver) endOf(x row, ep Endpoint) *end {
+	if e := r.get(ep); e != nil {
+		return e
+	}
+	if x.link.Type == TypeDerivedFrom && ep == x.link.Target {
+		return r.archived[ep]
+	}
+	return nil
+}
+
+// resolveArchivedSources loads the archived entries that are the sources of a summary the caller sees.
+// The people who may restore a source (its author and the curators of its space) see which summary
+// replaced it; the others see nothing.
+func (r *resolver) resolveArchivedSources(ctx context.Context, found []row) error {
+	var ids []uuid.UUID
+	for _, x := range found {
+		ep := x.link.Target
+		if x.link.Type != TypeDerivedFrom || ep.Kind != KindEntry || r.get(x.link.Source) == nil || r.get(ep) != nil {
+			continue
+		}
+		if _, done := r.archived[ep]; !done {
+			r.archived[ep] = nil
+			ids = append(ids, ep.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := r.s.pool.Query(ctx, `SELECT d.id, d.space_id, d.title, d.author_id FROM documents d
+WHERE d.id = ANY($1::uuid[]) AND d.kind = 'knowledge' AND `+visibility.ArchiveClause("d", 2, 3, 4),
+		ids, nonNil(r.a.Roles.Spaces(authz.Reader)), r.a.User.ID, nonNil(r.a.Roles.Spaces(authz.Curator)))
+	if err != nil {
+		return err
+	}
+	type src struct {
+		id, space, author uuid.UUID
+		title             string
+	}
+	var got []src
+	for rows.Next() {
+		var x src
+		if err := rows.Scan(&x.id, &x.space, &x.title, &x.author); err != nil {
+			rows.Close()
+			return err
+		}
+		got = append(got, x)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, x := range got {
+		sp, err := r.space(ctx, x.space)
+		if err != nil {
+			return err
+		}
+		if sp == nil || sp.Archived || sp.Type == spaces.TypeCollection {
+			continue
+		}
+		r.archived[Endpoint{KindEntry, x.id}] = &end{Ref: Ref{Kind: KindEntry, ID: x.id, Title: x.title, Space: *sp}, authorID: x.author}
+	}
+	return nil
 }
