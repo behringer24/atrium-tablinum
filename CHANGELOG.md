@@ -4,12 +4,17 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-18
+
+Reliable knowledge: entries that sum up others archive their sources, reviews announce themselves, and the daily report of the instance admins says how much room Atrium takes and leaves. The tool list is half the size.
+
 ### Upgrade notes
 - **Database migration 00029** adds the table `storage_samples` (one row per day with the size of the database, at most 400 rows). Going back with the down migration drops it.
 - **Database migration 00028** adds the column `documents.review_notified_for` (empty for every existing entry). When notifications are on and the event `review_due` is chosen for a connection, entries whose review date has already passed are announced once, a few hundred per run, merged into one mail per person and space.
 - **Database migration 00027** adds the column `documents.replaces` (empty for every existing entry). Nothing changes for existing data; the down migration drops the column and with it the pending replacements of draft summaries.
 
 ### Added
+- **Summarising with `replaces`** ([docs/relations.md](docs/relations.md#summarising-entries)): `store_knowledge` takes the IDs of up to 20 approved entries of the same space that the new entry sums up. The first call stores nothing and lists them (`replace_confirm_needed`); with `confirm_replace=true` the summary is saved and the sources are archived in the same transaction, each linked by a `derived_from` relation (written by the server only; `manage_relations` refuses to add or remove the type). The archived source stays visible as the target of that relation, from the summary, to its author and the curators of its space. Whoever may not archive all the sources (an author with entries of a colleague, anybody in a space with mandatory approval) stores the summary as a draft; the curator who approves it archives the sources that have not changed since, and `review_knowledge` names them in its confirmation. A summary is not stopped by a duplicate warning for its own sources. Replacing across spaces, and entries that a tool keeps up to date, are refused. Audited as `store` (with the number of sources) and one `archive` per source with the ID of the summary.
 - **Room taken and left in the daily report:** the block "System" of the report of an instance admin now says how big the database is (with its three largest tables, read from the catalogue without touching a row) and how much free space the disk has, for example *Database size: 5.5 GB* and */: 40.0 GB of 160.0 GB free (25 %)*. A disk that is running low (less than `storage.warn_free_percent`, 15 by default, or less than `storage.warn_free_gb`, 2 by default) is marked and is a reason to send the report even when nothing else happened. The new section `storage` of `config.yaml` names other disks to look at (`disk_paths`, default: the file system the server runs on) and sets the two limits; with both at 0 the figures are information only. The size also carries its change over the last days (*5.5 GB, +512.0 MB in 7 days*), taken from one value per day that a new background task (`storage_sample`) keeps for 400 days. The disk line is called "Disk space (server)": the server can only measure what it sees, so for a database on another host or a managed service the report shows the size and the growth, and the free space is up to the monitoring of that host. See [Disk space and database size](docs/user/05-instance-admin.md#disk-space-and-database-size).
 - **Review reminders:** the new event `review_due` tells the responsible person once when the review date of an entry has come, or the curators and admins of the space when nobody is named or the person has left. It works with the existing connections (web hook with the count, mail with the entries) and can be switched off by each person.
 - **Relations in the answers:** `get_knowledge` and `query_objects` take `include_relations=true` and return the relations of the entry or of the records (up to 10 each, for results of at most 20 records), under the same rights as `list_relations`. The assistant needs no second call to see what belongs to what.
@@ -22,9 +27,6 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 - **Post-quantum statement:** [SECURITY.md](SECURITY.md) now says what cryptography Atrium uses (random tokens stored as SHA-256 hashes, HMAC-SHA256 link signatures, no own keys or certificates) and what is left to the proxy; [docs/deployment.md](docs/deployment.md#transport-security-and-post-quantum-readiness) describes the hybrid TLS key exchange X25519MLKEM768, how to check it and when to encrypt the connections behind the proxy. Documentation only; the bundled nginx image already offers the hybrid key exchange.
 - **Go 1.27.5 and go-jose 4.1.6:** the build image and the toolchain are updated to Go 1.27.5 (fixes for `net/http`, `encoding/json` and the HTTP/2 code of the standard library) and `go-jose` to 4.1.6, now 4.1.8 through `go-oidc` 3.22.0 (parsing of tokens and keys from the login provider). `govulncheck` reports nothing again.
 - **Dependencies updated:** `go-sdk` 1.9.1 (integer tool arguments written as `3.0` are accepted again), `jsonschema-go` 0.4.4, `go-oidc` 3.22.0, `smithy-go` 1.29.0, `aws-sdk-go-v2` bedrockruntime 1.64.4 and the runtime image `alpine:3.25`.
-
-### Added
-- **Summarising with `replaces`** ([docs/relations.md](docs/relations.md#summarising-entries)): `store_knowledge` takes the IDs of up to 20 approved entries of the same space that the new entry sums up. The first call stores nothing and lists them (`replace_confirm_needed`); with `confirm_replace=true` the summary is saved and the sources are archived in the same transaction, each linked by a `derived_from` relation (written by the server only; `manage_relations` refuses to add or remove the type). The archived source stays visible as the target of that relation, from the summary, to its author and the curators of its space. Whoever may not archive all the sources (an author with entries of a colleague, anybody in a space with mandatory approval) stores the summary as a draft; the curator who approves it archives the sources that have not changed since, and `review_knowledge` names them in its confirmation. A summary is not stopped by a duplicate warning for its own sources. Replacing across spaces, and entries that a tool keeps up to date, are refused. Audited as `store` (with the number of sources) and one `archive` per source with the ID of the summary.
 
 ## [0.9.0] - 2026-12-07
 
@@ -337,7 +339,8 @@ Planned work is listed in the [ROADMAP.md](ROADMAP.md).
 
 First release: MCP server in Go with spaces and roles, hybrid search (pgvector and full text), OAuth 2.1 with Google, Entra and generic OIDC, approval workflow, audit log, offboarding and a selectable embedding backend (TEI, OpenAI compatible, Bedrock). The image is published to the GitHub Container Registry.
 
-[Unreleased]: https://github.com/behringer24/atrium-tablinum/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/behringer24/atrium-tablinum/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/behringer24/atrium-tablinum/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/behringer24/atrium-tablinum/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/behringer24/atrium-tablinum/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/behringer24/atrium-tablinum/compare/v0.8.0...v0.8.1
