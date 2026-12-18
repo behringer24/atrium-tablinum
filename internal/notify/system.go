@@ -189,23 +189,34 @@ func storageRows(st *StorageInfo) []reportRow {
 		rows = append(rows, r)
 	}
 	if len(st.Disks) > 0 {
-		var lines []string
-		low := false
-		for _, d := range st.Disks {
-			if d.Err != "" {
-				lines = append(lines, fmt.Sprintf("%s: cannot be read (%s)", d.Path, shorten(d.Err, 80)))
-				continue
-			}
-			l := fmt.Sprintf("%s: %s of %s free (%s)", d.Path, storage.Format(int64(d.Free)), storage.Format(int64(d.Total)), freeShare(d))
-			if st.diskLow(d) {
-				low = true
-				l += ", running low"
-			}
-			lines = append(lines, l)
-		}
+		lines, low := st.DiskLines()
 		rows = append(rows, reportRow{Label: "Disk space (server)", Lines: lines, Alert: low, Context: !low})
 	}
 	return rows
+}
+
+// DiskLines says for every disk how much is free, one line each, and whether any of them is running low. The daily
+// report and admin_health use the same words and the same limits.
+func (st *StorageInfo) DiskLines() (lines []string, low bool) {
+	for _, d := range st.Disks {
+		if d.Err != "" {
+			lines = append(lines, fmt.Sprintf("%s: cannot be read (%s)", d.Path, shorten(d.Err, 80)))
+			continue
+		}
+		l := fmt.Sprintf("%s: %s of %s free (%s)", d.Path, storage.Format(int64(d.Free)), storage.Format(int64(d.Total)), freeShare(d))
+		if st.diskLow(d) {
+			low = true
+			l += ", running low"
+		}
+		lines = append(lines, l)
+	}
+	return lines, low
+}
+
+// GrowthText says how the database size changed over the days on record, for example "+400.0 MB in 7 days"; empty
+// without history.
+func (g *DatabaseGrowth) GrowthText() string {
+	return strings.TrimPrefix(growthText(g), ", ")
 }
 
 // growthText says how the size changed, for example ", +400.0 MB in 7 days"; nothing without history.

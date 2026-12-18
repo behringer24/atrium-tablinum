@@ -11,6 +11,7 @@ import (
 
 	"github.com/behringer24/atrium-tablinum/internal/authz"
 	"github.com/behringer24/atrium-tablinum/internal/docs"
+	"github.com/behringer24/atrium-tablinum/internal/notify"
 )
 
 func toolNames(t *testing.T, e *env, cs *mcp.ClientSession) map[string]bool {
@@ -753,6 +754,40 @@ func TestAdminHealth(t *testing.T) {
 	}
 	if !names["database"] || !names["tls_certificate"] {
 		t.Errorf("checks: %v", names)
+	}
+}
+
+// admin_health says what the daily report says about room: the size of the database with its largest tables, the
+// growth and the disks; a disk that runs low is marked.
+func TestAdminHealthStorage(t *testing.T) {
+	e := setup(t, 0)
+	boss := e.session(t, "boss@x.de")
+	if out := e.mustCall(t, boss, "admin_health", nil); out["storage"] != nil {
+		t.Errorf("storage without a measurement: %v", out["storage"])
+	}
+	st := &notify.StorageInfo{
+		DatabaseBytes:   222 << 20,
+		Growth:          &notify.DatabaseGrowth{Bytes: 512 << 20, Days: 7},
+		Largest:         []notify.TableSize{{Name: "chunks", Bytes: 19 << 20}},
+		Disks:           []notify.DiskSpace{{Path: "/", Total: 100 << 30, Free: 10 << 30}},
+		WarnFreePercent: 15,
+	}
+	e.srv.Storage = func(context.Context) *notify.StorageInfo { return st }
+	out := e.mustCall(t, boss, "admin_health", nil)
+	got, _ := out["storage"].(map[string]any)
+	if got == nil || got["database_size"] != "222.0 MB" || got["growth"] != "+512.0 MB in 7 days" {
+		t.Fatalf("storage: %v", out["storage"])
+	}
+	if lt, _ := got["largest_tables"].([]any); len(lt) != 1 || lt[0] != "chunks 19.0 MB" {
+		t.Errorf("largest tables: %v", got["largest_tables"])
+	}
+	if low, _ := got["disk_low"].(bool); !low {
+		t.Errorf("a disk with 10 %% free is not marked as low: %v", got)
+	}
+	// Only an instance admin sees it.
+	anna := e.session(t, "anna@x.de")
+	if res, err := anna.CallTool(e.ctx, &mcp.CallToolParams{Name: "admin_health"}); err == nil && !res.IsError {
+		t.Error("a user got admin_health")
 	}
 }
 
