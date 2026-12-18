@@ -464,6 +464,30 @@ storage:
   warn_free_gb: 2         # 0 = no warning by size
 ```
 
+### Rebuilding tables and indexes
+
+Postgres reuses the room of rows that were deleted, but it does not give file space back, and an index shrinks only when it is rebuilt. After a big import that is deleted again (or a collection that was replaced) tables and indexes keep their peak size. The database then takes far more than its data justifies, and the figures in the daily report look wrong for what is stored. It does no harm to the data and is only a problem of room. It is not a leak, and in normal use it does not happen: the room is reused.
+
+*"Show the Atrium maintenance plan."* (`admin_maintenance`, action `plan`, read-only) lists the tables and indexes that take much more room than their rows justify, with their size, why they are listed and the room a rebuild may give back at most. An index is listed from 8 MB on when it is five times as large as its table; a table when it takes 8 MB or more for fewer than one live row per 2 KB. The gain is an upper bound: a GIN index may be larger than its table without being bloated, so the figure after a run is what counts. The daily report points at the plan with one line (*Maintenance: 3 tables or indexes take much more room than their rows justify, up to 187.0 MB could be given back*), for information only; it never sends the report on its own and never runs anything.
+
+*"Rebuild the indexes of the maintenance plan."* (`admin_maintenance`, action `run`) rebuilds them. Only names from a fresh plan are taken (at most 50 per run, the biggest gain first in the plan, the smallest object first in the run), and the statements are fixed.
+
+- **Indexes** (`mode=reindex`, the default) are rebuilt one after the other with `REINDEX INDEX CONCURRENTLY`. Reads and writes go on while it runs; each rebuild needs room for a second copy of its index for a while. A rebuild that cannot get its lock within 5 seconds (another long transaction holds it) is skipped and named in the result; run it again later.
+- **Tables** (`mode=rewrite`) are rewritten with `VACUUM FULL`. This **locks the table against reads and writes** while it runs, and it needs room for a second copy. It is switched off unless you set `maintenance.allow_rewrite: true`, and meant for a table that took room it does not use any more (for example the staging table of imports) and is quick to rewrite.
+- **The confirmation.** A call without `confirm=true` changes nothing and says what would happen: the objects, their size, the expected gain, what is locked and the room the biggest object needs. The assistant has to show this to you and ask. Only then it queues the run.
+- **Room check.** Before it queues anything, Atrium checks that the disk has at least the size of the biggest object plus the limit `storage.warn_free_gb` free. It can only look at the disks it sees ([see above](#disk-space-and-database-size)); for a database on another host, check the room there yourself.
+- **Rights.** Rebuilding needs the account that owns the schema: with the [separate database accounts](#separate-database-accounts) that is `atrium_migrate` (`database.migration_url`), used for the run and closed again, like for the indexes on fields. A database account that owns nothing (some managed services) is refused with a message before anything is queued.
+- **In the background.** A run is queued and a background task (`maintenance`, shown by `admin_health`) takes it within seconds. Only one run can be queued or under way. *"How far is the maintenance?"* (action `status`) shows the state, every object with its size before and after, and what was given back. If the server stops during a run, the run is marked failed at the next start and nothing blocks the next one.
+- **Left-over copies.** A rebuild that was interrupted can leave a half-built index named `..._ccnew`. The plan names them, and the next run removes them (only invalid indexes with such a name that nobody is building).
+- **Audit.** A run writes `maintenance_run` (mode, the names of the objects, the size before) and, when it ends, `maintenance_done` (result, sizes before and after). Names of tables and indexes belong to the schema, not to any content. Plan and status are reads and are not audited.
+
+By hand, on the host, the same steps are `REINDEX TABLE CONCURRENTLY <table>;` for the indexes of a table and `VACUUM (FULL, ANALYZE) <table>;` for a table, in `psql`; list the sizes of the indexes with `pg_relation_size`.
+
+```yaml
+maintenance:
+  allow_rewrite: false    # true allows mode=rewrite (VACUUM FULL), which locks the table while it runs
+```
+
 ### Support information
 
 *"Collect the Atrium support information."* (`admin_support_bundle`) gathers what support needs in one answer: version and build, health, the versions of Go, Postgres and pgvector, the migration, the database size, counts of users, spaces, entries, skills and audit entries, and the settings of `config.yaml`. It contains **no content, no names of people or spaces and no secrets**: settings appear by a fixed list, without passwords, keys, client IDs, addresses of other systems, allowed domains or the organisation's texts. Read it before you pass it on. Each call is audited as `support_bundle`.
@@ -503,7 +527,7 @@ For more users and extra features, see [Editions](../licensing.md); with a Pro l
 A flaw in the server (or anybody holding its connection string) must not be able to switch off the triggers that freeze released skills, rewrite the audit log or change the schema. The compose setup therefore runs the server with a restricted account and sets the accounts up itself at every start (the service `db-init`, with `APP_DB_PASSWORD` and `MIGRATE_DB_PASSWORD` from `.env`). Without compose (and in a setup that connects as the superuser, where the server logs a warning at start), set the accounts up once with `scripts/db-roles.sql`:
 
 - `atrium_app` (the server): reads and writes the data, can only **append** to the audit log, cannot change the schema, create or drop tables or switch triggers off.
-- `atrium_migrate`: owns the schema, runs the migrations at start and builds the [indexes on fields](#indexes-on-fields) that admins ask for.
+- `atrium_migrate`: owns the schema, runs the migrations at start, builds the [indexes on fields](#indexes-on-fields) that admins ask for and rebuilds tables and indexes when an instance admin asks for it ([maintenance](#rebuilding-tables-and-indexes)).
 
 Then set `database.url` to the first and `database.migration_url` to the second in `config.yaml` (compose does this through the environment). The steps are in [Deployment](../deployment.md#separate-database-accounts). An update that adds tables works without further steps.
 
@@ -644,6 +668,8 @@ Search uses an embedding service you choose (your own TEI server, OpenAI-compati
 **Do I have to change the reverse proxy for collections?** Only for the one-time upload links of imports, which carry a whole file to `/import/`. The bundled nginx and the example Caddyfile already allow it; for your own proxy see [Uploads behind a reverse proxy](#uploads-behind-a-reverse-proxy).
 
 **How much room does Atrium take, and when will the disk be full?** The daily report says what the database takes and what is left on the disk (see [Disk space and database size](#disk-space-and-database-size)). It shows today's size and its change over the last days, not a forecast: set that growth against the free space of the disk and you know how long it lasts. A disk running low sends the report on its own.
+
+**The database is much larger than my data. Why?** After a big import that was deleted again, Postgres keeps the room it took (see [Rebuilding tables and indexes](#rebuilding-tables-and-indexes)). Ask the assistant for the maintenance plan: it lists what could be given back, and a rebuild of indexes runs without blocking anybody.
 
 **Are collections in the backup and the export?** In the database backup, yes. In `export_knowledge`, yes, as JSON with schema and manifest, for the collections the exporting admin manages. One collection on its own, also as CSV, is exported with `export_objects` (*"Export the collection partners as CSV."*), by the admins of the collection.
 

@@ -55,6 +55,9 @@ func (s *Server) registerInstanceAdminTools(ms *mcp.Server) {
 	addTool(s, ms, "admin_audit_log", "Query audit log", tierInstanceAdmin, false, s.adminAuditLog)
 	addTool(s, ms, "admin_health", "System health", tierInstanceAdmin, false, s.adminHealth)
 	addTool(s, ms, "admin_support_bundle", "Support information", tierInstanceAdmin, false, s.adminSupportBundle)
+	if s.Maintenance != nil {
+		addTool(s, ms, "admin_maintenance", "Rebuild tables and indexes", tierInstanceAdmin, true, s.adminMaintenance)
+	}
 	if s.Reembed != nil {
 		addTool(s, ms, "admin_reembed", "Re-embed sections", tierInstanceAdmin, true, s.adminReembed)
 	}

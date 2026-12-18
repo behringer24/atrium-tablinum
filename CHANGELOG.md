@@ -4,8 +4,12 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+### Upgrade notes
+- **Database migration 00030** adds the table `maintenance_runs` (the rebuilds that instance admins asked for, 50 at most). Going back with the down migration drops it.
+
 ### Added
 - **Room taken and left in `admin_health`:** the answer has a block `storage` with what the daily report says (size of the database with its three largest tables, the growth over the last days, the free space of the disks), measured when you ask, and a check `disk_space`. A disk that runs low (`storage.warn_free_percent`, `storage.warn_free_gb`) makes the check fail, so the instance admins are told with `health_changed` as soon as it happens, not only in the next report. See [Disk space and database size](docs/user/05-instance-admin.md#disk-space-and-database-size).
+- **Rebuilding bloated tables and indexes (`admin_maintenance`, instance admins):** after a big import that was deleted again, Postgres keeps the file space, and an index shrinks only when it is rebuilt, so the database can take far more than its data justifies. `action=plan` lists the tables and indexes that take much more room than their rows justify (read-only, from the catalogue). `action=run` rebuilds them after a confirmation: indexes with `REINDEX CONCURRENTLY` (reads and writes go on, a rebuild that cannot get its lock within 5 seconds is skipped), tables only with the new setting `maintenance.allow_rewrite` (`VACUUM FULL`, which locks the table). Only names from a fresh plan are taken, the free room is checked first, the work is done by the account that owns the schema, in the background (new task `maintenance`), and `action=status` shows the sizes before and after. Audited as `maintenance_run` and `maintenance_done`. The daily report of an instance admin gets a line when something could be rebuilt (information only). See [Rebuilding tables and indexes](docs/user/05-instance-admin.md#rebuilding-tables-and-indexes) and [docs/design/maintenance.md](docs/design/maintenance.md).
 
 ## [0.10.0] - 2026-12-18
 

@@ -32,6 +32,7 @@ import (
 	"github.com/behringer24/atrium-tablinum/internal/idp"
 	"github.com/behringer24/atrium-tablinum/internal/ingest"
 	"github.com/behringer24/atrium-tablinum/internal/jobs"
+	"github.com/behringer24/atrium-tablinum/internal/maintenance"
 	mcpserver "github.com/behringer24/atrium-tablinum/internal/mcp"
 	"github.com/behringer24/atrium-tablinum/internal/notify"
 	"github.com/behringer24/atrium-tablinum/internal/oauth"
@@ -294,6 +295,10 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 	// collection was deleted. It connects with the account that owns the schema only when there is
 	// something to do.
 	runner.AddPeriodic(jobs.Periodic{Name: "collection_indexes", Every: 15 * time.Second, Run: collectionStore.MaintainIndexes})
+	// Rebuilds of bloated tables and indexes that an instance admin asked for (admin_maintenance); the plan is read-only.
+	maint := maintenance.New(pool, maintenance.Options{OwnerURL: ownerURL, AllowRewrite: cfg.Maintenance.AllowRewrite,
+		DiskPaths: cfg.Storage.DiskPaths, WarnFreeBytes: uint64(cfg.Storage.WarnFreeGB) << 30})
+	runner.AddPeriodic(jobs.Periodic{Name: "maintenance", Every: 15 * time.Second, Run: maint.RunQueued})
 	if days := cfg.Spaces.Personal.RetentionDaysAfterOffboarding; days > 0 {
 		runner.AddPeriodic(jobs.Periodic{Name: "purge_offboarded", Every: time.Hour, Run: func(ctx context.Context) error {
 			n, err := docStore.PurgeOffboarded(ctx, days)
@@ -367,6 +372,9 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 			}
 			sort.Slice(info.Tasks, func(i, j int) bool { return info.Tasks[i].Name < info.Tasks[j].Name })
 			info.Storage = storageInfo(ctx, pool, cfg.Storage)
+			if h, err := maint.Hint(ctx); err == nil && h != nil {
+				info.Maintenance = &notify.MaintenanceHint{Objects: h.Objects, Gain: h.Gain}
+			}
 			if l, ok := edition.Licence(ed); ok {
 				info.Licence = &notify.LicenceStatus{Status: l.Status, Valid: l.Valid, Summary: l.Summary, Notice: l.Notice, Expires: l.Expires}
 			}
@@ -385,7 +393,8 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 			Pool: pool, Jobs: runner, Reembed: reembedder, EmbeddingModel: cfg.Embedding.Model, EmbeddingDimensions: cfg.Embedding.Dimensions,
 			SupportConfig: cfg.SupportSummary(),
 			Health:        healthChecks, Notify: notifier,
-			Storage: func(ctx context.Context) *notify.StorageInfo { return storageInfo(ctx, pool, cfg.Storage) },
+			Storage:     func(ctx context.Context) *notify.StorageInfo { return storageInfo(ctx, pool, cfg.Storage) },
+			Maintenance: maint,
 		},
 		mcpserver.Settings{
 			ProductName: cfg.Instance.ProductName, ShortName: cfg.Instance.ShortName, OrganizationName: cfg.Instance.OrganizationName,

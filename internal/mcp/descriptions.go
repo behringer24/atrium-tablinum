@@ -182,6 +182,11 @@ var defaultDescriptions = map[string]string{
 		`ONLY on explicit instruction: start sends every such section to the embedding service again, which costs money with a paid service; ` +
 		`tell the user how many sections are concerned and call with confirm=true only after their confirmation.`,
 
+	"admin_maintenance": `Finds tables and indexes far larger than their rows justify after big imports and deletions, and rebuilds them (instance admin). ` +
+		`action=plan (default) lists them read-only; action=status shows the last run. ` +
+		`action=run (mode reindex = indexes, no blocking; rewrite = tables, locks them) ONLY on explicit instruction: ` +
+		`it first says what happens, tell the user, then call with confirm=true after their confirmation. Names only from the plan.`,
+
 	"admin_support_bundle": `Collects what support needs to help with a problem (instance admin): version and build, health, ` +
 		`database and runtime versions, counts of users, spaces, entries and skills, and the settings of config.yaml without secrets, ` +
 		`addresses of other systems or names. It contains no content and no names of people or spaces. ` +
