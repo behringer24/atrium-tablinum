@@ -1,7 +1,7 @@
 github.com/aws/aws-sdk-go-v2 v1.51.0 h1:YgeTMmAOHJmbxHhosw6etjGEKjceZZ82MsSBeSFJSMg=
 github.com/aws/aws-sdk-go-v2 v1.51.0/go.mod h1:mqpP5DVsc4MthqzeVMC+f2KBfAnF0wJxjw5FND0SMes=
-github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.30 h1:ULfQHRKZ397PYQfjD3onMvalTt1LT/gQ10/FaCyg3Es=
-github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.30/go.mod h1:gwGQJrOt+9W53blBLX7OzYo0Zn+UV/tuKcz8K6IKycU=
+github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.0 h1:T7qt9iAqlOoYVaZMT4AN1f8Yp2o6aHpIQmEDJVMctwQ=
+github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.0/go.mod h1:z4XjcMSbYmUliI8c3ggtYupv2ovwGvNniZDwHWP0TUo=
 github.com/aws/aws-sdk-go-v2/config v1.34.1 h1:fz7xRxlhraSxWfHmjHpVtACOqayL5sOgVUKedt4cWo4=
 github.com/aws/aws-sdk-go-v2/config v1.34.1/go.mod h1:CwdF120srvt2D4jOAiOGqNGTLt5QqVaGQFO6uEWvJbY=
 github.com/aws/aws-sdk-go-v2/credentials v1.22.1 h1:EQEZIZAjuPXNqkhn3QWfjLmFeHcRjhFGjog1zeLLhKE=
@@ -14,8 +14,8 @@ github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.18 h1:L2IWjWujCWZViuktoi
 github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.18/go.mod h1:M1YiJY9APHQWNsbfZ5P19+VU1pLgOUQUaMavXhYDauk=
 github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.18 h1:YdBLIpzOM6iZenOVQTQLnu9MwsK9ljCL1RCiDqcRo3s=
 github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.18/go.mod h1:VZtUuyLKuy3LQ5NYtFSwMWzMM8SDlH79xqdBfXxAjOQ=
-github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.64.4 h1:sj9ZWqwnjUZJsd3pMw4GiI/HW1Sj9NQ01ymRhgWlqtE=
-github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.64.4/go.mod h1:hXwfheG7PoG2R1AEHXR5pser5gflS4inHRKoHKzPp9Y=
+github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.66.1 h1:yuJP9h0Hw7qGehrH0MmvRqsqbpuDV2UN4JbcZspMT58=
+github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.66.1/go.mod h1:Nym3G71TmRrfRVzqigMVhL3QrEVon20XX33R5EOvdK8=
 github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.30 h1:ZrsFSbUpTiUhlYvHstNF7CGlIuf4Xq0aweGMkX3n5FA=
 github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.30/go.mod h1:ktt5p3cqKhyvojUvP74pJKzVXuuPPbdfyfjgnNJhg74=
 github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.18 h1:hprvEddInvMTNCdcFetnb5zKeP1Tx2AzsdXfteBOReg=
