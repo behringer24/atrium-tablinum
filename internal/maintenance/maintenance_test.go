@@ -54,7 +54,30 @@ func (o owner) bloatIndex() {
 	o.must(`CREATE TABLE maint_bloat (id uuid PRIMARY KEY, pad text)`)
 	o.must(`INSERT INTO maint_bloat SELECT gen_random_uuid(), 'x' FROM generate_series(1, 700000)`)
 	o.must(`DELETE FROM maint_bloat`)
-	o.must(`VACUUM maint_bloat`)
+	o.vacuumEmpty("maint_bloat")
+}
+
+// vacuumEmpty vacuums a table whose rows were all deleted until vacuum has cut it to nothing. A vacuum that meets
+// an older snapshot or a lock on the table (autovacuum, for example) leaves it as it is, and the plan would then not
+// list its index; that happened now and then on a busy test runner.
+func (o owner) vacuumEmpty(table string) {
+	o.t.Helper()
+	ctx := context.Background()
+	var heap int64
+	for i := 0; i < 20; i++ {
+		o.must(`VACUUM ` + table)
+		if err := o.pool.QueryRow(ctx, `SELECT pg_relation_size($1::regclass)`, table).Scan(&heap); err != nil {
+			o.t.Fatal(err)
+		}
+		if heap == 0 {
+			return
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	var others string
+	_ = o.pool.QueryRow(ctx, `SELECT COALESCE(string_agg(format('%s %s xmin=%s', pid, backend_type, backend_xmin), '; '), 'none')
+		FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()`).Scan(&others)
+	o.t.Fatalf("vacuum did not cut %s: still %d bytes; other sessions of the database: %s", table, heap, others)
 }
 
 // bloatTable leaves a table of some 30 MB with two live rows: one at each end, so that vacuum cannot cut it.
