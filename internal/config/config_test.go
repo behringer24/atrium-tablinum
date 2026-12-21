@@ -100,7 +100,7 @@ func TestEnvDefault(t *testing.T) {
 		short, org string
 	}{
 		"both unset":      {nil, "Atrium", "Example Corp"},
-		"set":             {map[string]string{"ATRIUM_SHORT_NAME": "Atrium Firma", "ATRIUM_ORGANIZATION_NAME": "Affilicon"}, "Atrium Firma", "Affilicon"},
+		"set":             {map[string]string{"ATRIUM_SHORT_NAME": "Atrium Firma", "ATRIUM_ORGANIZATION_NAME": "Example GmbH"}, "Atrium Firma", "Example GmbH"},
 		"empty is unset":  {map[string]string{"ATRIUM_SHORT_NAME": "", "ATRIUM_ORGANIZATION_NAME": ""}, "Atrium", "Example Corp"},
 		"only one is set": {map[string]string{"ATRIUM_ORGANIZATION_NAME": "Privat"}, "Atrium", "Privat"},
 	} {
