@@ -74,6 +74,9 @@ BEGIN
     IF to_regclass('public.goose_db_version') IS NOT NULL THEN
         REVOKE ALL ON goose_db_version FROM atrium_app;
     END IF;
+    IF to_regclass('public.edition_goose_db_version') IS NOT NULL THEN
+        REVOKE ALL ON edition_goose_db_version FROM atrium_app;
+    END IF;
 END $$;
 
 -- Tables, sequences and functions that later migrations create get the same rights; the audit log

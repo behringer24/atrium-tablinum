@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/behringer24/atrium-tablinum/internal/db"
+	"github.com/behringer24/atrium-tablinum/internal/edition"
 )
 
 // Dimensions is the vector size used by test databases.
@@ -56,6 +57,10 @@ func NewPool(t *testing.T) *pgxpool.Pool {
 		admin.Close()
 	})
 	if err := db.Migrate(ctx, pool, db.Embedding{Model: "test", Dimensions: Dimensions}); err != nil {
+		t.Fatal(err)
+	}
+	// The tables of the edition under test, as at a start of the server (none in Community).
+	if err := db.MigrateEdition(ctx, pool, edition.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	if os.Getenv("ATRIUM_TEST_RESTRICTED") != "" {

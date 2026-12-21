@@ -90,10 +90,35 @@ func collectionSpaceName(c collections.Collection) string {
 }
 
 func writesBy(c collections.Collection) string {
-	if c.AdminsOnly {
+	switch {
+	case c.Supplied():
+		return "supplier"
+	case c.AdminsOnly:
 		return "admins"
 	}
 	return "authors"
+}
+
+// canWrite says whether the caller may write the records: the supplier alone where there is one.
+func canWrite(a docs.Actor, c collections.Collection) bool {
+	switch {
+	case c.Archived:
+		return false
+	case c.Supplied():
+		return *c.Supplier == a.User.ID && a.Roles.Can(c.ID, authz.Author)
+	}
+	return a.Roles.Role(c.ID) >= c.WriteRole()
+}
+
+// provenance says who supplies the records, where they come from and how current they are (all optional).
+func provenance(c collections.Collection) (suppliedBy, source, asOf string) {
+	if c.Supplied() {
+		suppliedBy = c.SupplierEmail
+	}
+	if c.AsOf != nil {
+		asOf = c.AsOf.UTC().Format(time.RFC3339)
+	}
+	return suppliedBy, c.Source, asOf
 }
 
 // ---- list_collections ------------------------------------------------------------
@@ -111,7 +136,12 @@ type collectionItem struct {
 	Records     int    `json:"records"`
 	Role        string `json:"role,omitempty"`
 	WritesBy    string `json:"writes_by"`
-	Archived    bool   `json:"archived,omitempty"`
+	// SuppliedBy names the service account the records come from; Source and AsOf say from where and how
+	// current they are.
+	SuppliedBy string `json:"supplied_by,omitempty"`
+	Source     string `json:"source,omitempty"`
+	AsOf       string `json:"as_of,omitempty"`
+	Archived   bool   `json:"archived,omitempty"`
 	// IndexSuggested names the fields where an index would make queries faster (collections the user
 	// manages only).
 	IndexSuggested []string `json:"index_suggested,omitempty"`
@@ -179,9 +209,10 @@ func (s *Server) listCollections(ctx context.Context, c *call, in listCollection
 		if r := c.Actor.Roles.Role(col.ID); r > authz.None {
 			role = r.String()
 		}
+		by, source, asOf := provenance(col)
 		out.Collections = append(out.Collections, collectionItem{Slug: col.Slug, Name: col.Name, Space: collectionSpaceName(col),
-			Description: shorten(col.Description, 300), Records: counts[col.ID], Role: role, WritesBy: writesBy(col), Archived: col.Archived,
-			IndexSuggested: suggested[col.ID]})
+			Description: shorten(col.Description, 300), Records: counts[col.ID], Role: role, WritesBy: writesBy(col),
+			SuppliedBy: by, Source: source, AsOf: asOf, Archived: col.Archived, IndexSuggested: suggested[col.ID]})
 	}
 	if len(out.Collections) == 0 {
 		out.Message = "No collections. A space admin creates one with manage_collection (action create)."
@@ -236,6 +267,9 @@ type describeOut struct {
 	Compare       []string       `json:"compare,omitempty"`
 	Role          string         `json:"role,omitempty"`
 	WritesBy      string         `json:"writes_by"`
+	SuppliedBy    string         `json:"supplied_by,omitempty"`
+	Source        string         `json:"source,omitempty"`
+	AsOf          string         `json:"as_of,omitempty"`
 	CanWrite      bool           `json:"can_write"`
 	CanManage     bool           `json:"can_manage"`
 	Archived      bool           `json:"archived,omitempty"`
@@ -367,12 +401,13 @@ func (s *Server) describeCollection(ctx context.Context, c *call, in collectionR
 	role := c.Actor.Roles.Role(col.ID)
 	out := describeOut{Slug: col.Slug, Name: col.Name, Space: collectionSpaceName(col), Description: col.Description,
 		SchemaVersion: col.Version, Fields: toFieldOut(col.Schema), Key: col.Schema.Key, Compare: col.Schema.Compare,
-		WritesBy: writesBy(col), CanWrite: !col.Archived && role >= col.WriteRole(),
+		WritesBy: writesBy(col), CanWrite: canWrite(c.Actor, col),
 		CanManage: collections.CanManage(c.Actor, col), Archived: col.Archived,
 		Records: st.Objects, WithExtra: st.WithExtra, ExtraFields: st.ExtraFields, Operators: operatorsHelp, Notice: collectionNotice}
 	if role > authz.None {
 		out.Role = role.String()
 	}
+	out.SuppliedBy, out.Source, out.AsOf = provenance(col)
 	if st.LastChange != nil {
 		out.LastChange = st.LastChange.UTC().Format(time.RFC3339)
 	}
@@ -450,6 +485,9 @@ type objectOut struct {
 }
 
 type queryOut struct {
+	// Source and AsOf say where the records come from and how current they are, when the collection says so.
+	Source     string              `json:"source,omitempty"`
+	AsOf       string              `json:"as_of,omitempty"`
 	Objects    []objectOut         `json:"objects,omitempty"`
 	Groups     []collections.Group `json:"groups,omitempty"`
 	Truncated  bool                `json:"truncated,omitempty"`
@@ -479,6 +517,7 @@ func (s *Server) queryObjects(ctx context.Context, c *call, in queryIn) (queryOu
 		return queryOut{}, err
 	}
 	out := queryOut{Notice: collectionNotice}
+	_, out.Source, out.AsOf = provenance(col)
 	var hint *collections.IndexSuggestion
 	switch {
 	case len(in.IDs) > 0 || len(in.Keys) > 0:
@@ -856,7 +895,7 @@ type fieldIn struct {
 }
 
 type manageIn struct {
-	Action          string                    `json:"action" jsonschema:"create, update, schema, undo, index, archive, unarchive or delete"`
+	Action          string                    `json:"action" jsonschema:"create, update, schema, undo, index, supplier, source, archive, unarchive or delete"`
 	Collection      string                    `json:"collection,omitempty" jsonschema:"All but create: the collection (slug or name)"`
 	Space           string                    `json:"space,omitempty" jsonschema:"create: the space it belongs to (slug or name, or my personal space)"`
 	Slug            string                    `json:"slug,omitempty" jsonschema:"create: short name in the address (team spaces; default from the name)"`
@@ -874,7 +913,10 @@ type manageIn struct {
 	DryRun          bool                      `json:"dry_run,omitempty" jsonschema:"schema: true = only report what the change would do"`
 	Confirm         bool                      `json:"confirm,omitempty" jsonschema:"schema (when records are migrated), delete: true only after the user confirmed"`
 	Field           string                    `json:"field,omitempty" jsonschema:"index: the field to set an index on (or to take it off)"`
-	Remove          bool                      `json:"remove,omitempty" jsonschema:"index: true = take the index off the field"`
+	Remove          bool                      `json:"remove,omitempty" jsonschema:"index: true = take the index off the field; supplier: true = detach the supplier"`
+	Supplier        string                    `json:"supplier,omitempty" jsonschema:"supplier: the address of the service account that supplies the records from now on"`
+	Source          *string                   `json:"source,omitempty" jsonschema:"source: where the records come from, one line (empty = none)"`
+	AsOf            *string                   `json:"as_of,omitempty" jsonschema:"source: how current the records are, e.g. 2026-12-01 or 2026-12-01T06:00:00Z (empty = unknown)"`
 }
 
 type manageOut struct {
@@ -1028,6 +1070,33 @@ func (s *Server) manageCollection(ctx context.Context, c *call, in manageIn) (ma
 			return manageOut{}, err
 		}
 		return manageOut{Migration: &rep, Message: fmt.Sprintf("The last migration is undone; schema version %d is in effect.", rep.Version)}, nil
+	case "supplier":
+		return s.manageSupplier(ctx, a, col, in, describe)
+	case "source":
+		if in.Source == nil && in.AsOf == nil {
+			return manageOut{}, userErr("Give source (where the records come from) or as_of (how current they are), or both.")
+		}
+		p := collections.SourceParams{Source: in.Source}
+		if in.AsOf != nil {
+			if strings.TrimSpace(*in.AsOf) == "" {
+				p.ClearAsOf = true
+			} else {
+				t, err := parseAsOf(*in.AsOf)
+				if err != nil {
+					return manageOut{}, err
+				}
+				p.AsOf = &t
+			}
+		}
+		col, err = s.Collections.SetSource(ctx, a, col.ID, p)
+		if err != nil {
+			return manageOut{}, err
+		}
+		d, err := describe(col)
+		if err != nil {
+			return manageOut{}, err
+		}
+		return manageOut{Collection: d, Message: "Source and date are saved; describe_collection and query_objects show them with the records."}, nil
 	case "archive", "unarchive":
 		col, err = s.Collections.SetArchived(ctx, a, col.ID, action == "archive")
 		if err != nil {
@@ -1047,7 +1116,60 @@ func (s *Server) manageCollection(ctx context.Context, c *call, in manageIn) (ma
 		}
 		return manageOut{Message: fmt.Sprintf("The collection %s and its %d records are deleted.", col.Name, n)}, nil
 	}
-	return manageOut{}, userErr("action must be create, update, schema, undo, index, archive, unarchive or delete.")
+	return manageOut{}, userErr("action must be create, update, schema, undo, index, supplier, source, archive, unarchive or delete.")
+}
+
+// manageSupplier names the service account that supplies the records of a collection, or detaches it.
+func (s *Server) manageSupplier(ctx context.Context, a docs.Actor, col collections.Collection, in manageIn,
+	describe func(collections.Collection) (*describeOut, error)) (manageOut, error) {
+	address := strings.ToLower(strings.TrimSpace(in.Supplier))
+	switch {
+	case in.Remove && address != "":
+		return manageOut{}, userErr("Either name a supplier or detach it (remove=true), not both.")
+	case !in.Remove && address == "":
+		return manageOut{}, userErr("Name the service account (supplier, its address) or detach the supplier with remove=true.")
+	case in.Remove && !col.Supplied():
+		return manageOut{}, userErr("The collection has no supplier.")
+	}
+	if !in.Confirm {
+		if in.Remove {
+			return manageOut{}, userErr(fmt.Sprintf("Detaching %s means that people write the records of %s again, and the next update from the source no longer reaches it. "+
+				"Ask the user, then call again with confirm=true.", col.SupplierEmail, col.Name))
+		}
+		return manageOut{}, userErr(fmt.Sprintf("From then on only %s writes the records of %s; nobody else adds, changes, imports or deletes any, admins included. "+
+			"Ask the user, then call again with confirm=true.", address, col.Name))
+	}
+	var supplier *uuid.UUID
+	if !in.Remove {
+		u, err := s.Users.GetByEmail(ctx, address)
+		if err != nil || !u.IsService() {
+			return manageOut{}, userErr(fmt.Sprintf("%q is not a service account.", in.Supplier))
+		}
+		supplier = &u.ID
+	}
+	col, err := s.Collections.SetSupplier(ctx, a, col.ID, supplier)
+	if err != nil {
+		return manageOut{}, err
+	}
+	d, err := describe(col)
+	if err != nil {
+		return manageOut{}, err
+	}
+	if supplier == nil {
+		return manageOut{Collection: d, Message: "The supplier is detached: the records are written here again, as writes_by says."}, nil
+	}
+	return manageOut{Collection: d, Message: fmt.Sprintf("%s supplies the records now. It needs the role of an author in the collection to write them.", col.SupplierEmail)}, nil
+}
+
+// parseAsOf reads the time of as_of: a date, a date with time, or RFC 3339; without a zone it is UTC.
+func parseAsOf(v string) (time.Time, error) {
+	v = strings.TrimSpace(v)
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02 15:04", "2006-01-02"} {
+		if t, err := time.Parse(layout, v); err == nil {
+			return t.UTC(), nil
+		}
+	}
+	return time.Time{}, userErr(fmt.Sprintf("as_of %q is not a date or time, e.g. 2026-12-01 or 2026-12-01T06:00:00Z.", v))
 }
 
 // collectionMembers says whether collections may have members of their own in this edition.
