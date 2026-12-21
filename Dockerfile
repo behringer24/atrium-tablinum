@@ -14,6 +14,24 @@ RUN go mod download
 COPY . .
 # Migrations are in the binary via go:embed, the image needs no further files.
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -tags "${GO_TAGS}" -ldflags="-s -w -X github.com/behringer24/atrium-tablinum/internal/product.Version=${VERSION} -X github.com/behringer24/atrium-tablinum/internal/product.BuildDate=${BUILD_DATE}" -o /out/atrium-tablinum ./cmd/server
+# The licences of what the binary contains, for /licenses of the image: the licence and notice files of the Go
+# standard library and of every module (modules/<path>), and the modules with their versions (modules.txt). A module
+# without a licence file stops the build.
+RUN set -e; out=/out/licenses; mkdir -p "$out/modules/std"; \
+    cp "$(go env GOROOT)/LICENSE" "$out/modules/std/"; echo "std $(go env GOVERSION)" > "$out/modules.txt"; \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go list -tags "${GO_TAGS}" -deps \
+      -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' ./cmd/server | sort -u > /tmp/modules; \
+    while read -r path version dir; do \
+      found=; \
+      for f in "$dir"/*; do \
+        [ -f "$f" ] || continue; \
+        case "$(basename "$f" | tr 'A-Z' 'a-z')" in \
+          licen[cs]e*|copying*|notice*|patents*) mkdir -p "$out/modules/$path"; cp "$f" "$out/modules/$path/"; found=1 ;; \
+        esac; \
+      done; \
+      [ -n "$found" ] || { echo "no licence file in $path $version" >&2; exit 1; }; \
+      echo "$path $version" >> "$out/modules.txt"; \
+    done < /tmp/modules
 
 FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 RUN apk add --no-cache ca-certificates tzdata \
@@ -21,6 +39,7 @@ RUN apk add --no-cache ca-certificates tzdata \
 USER atrium
 COPY --from=build /out/atrium-tablinum /usr/local/bin/atrium-tablinum
 COPY LICENSE NOTICE /licenses/
+COPY --from=build /out/licenses/ /licenses/
 LABEL org.opencontainers.image.title="Atrium Tablinum" \
       org.opencontainers.image.description="Shared knowledge store for AI assistants (MCP)" \
       org.opencontainers.image.licenses="Elastic-2.0" \

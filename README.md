@@ -72,4 +72,4 @@ Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Wha
 
 ## License
 
-Atrium Tablinum is licensed under the [Elastic License 2.0](LICENSE), see also [NOTICE](NOTICE). This is source-available software, not an open source license in the sense of the OSI. The Community edition is for up to 8 active user accounts; for more, see [Editions](docs/licensing.md).
+Atrium Tablinum is licensed under the [Elastic License 2.0](LICENSE), see also [NOTICE](NOTICE). This is source-available software, not an open source license in the sense of the OSI. The container image carries these two files and the license and notice files of the open source components it contains in `/licenses`. The Community edition is for up to 8 active user accounts; for more, see [Editions](docs/licensing.md).
