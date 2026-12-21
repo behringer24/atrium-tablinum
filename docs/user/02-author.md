@@ -125,7 +125,9 @@ Rules to remember:
 
 A collection is a named set of records with typed fields, for example partners, software licences or an IT inventory, that assistants query exactly (see [Collections](01-user.md#collections-exact-lists-counts-and-sums) in the everyday-use guide). As an author you keep its records current: one at a time through the chat, or many at once from a file. A space admin creates the collection and decides its fields; you fill it.
 
-Records have **no drafts and no review**: what you save is visible to every reader of the space at once. That is why, in a space where approval is mandatory, only admins write records, unless an admin has opened the collection to authors. *"Which collections can I write in?"* `list_collections` shows who writes each collection (`writes_by`: authors or admins), and `describe_collection` says whether you can (`can_write`).
+Records have **no drafts and no review**: what you save is visible to every reader of the space at once. That is why, in a space where approval is mandatory, only admins write records, unless an admin has opened the collection to authors. *"Which collections can I write in?"* `list_collections` shows who writes each collection (`writes_by`: authors, admins or supplier), and `describe_collection` says whether you can (`can_write`).
+
+Some collections are **supplied**: their records come from another system that keeps them up to date (`writes_by: supplier`, `supplied_by` names the account). Nobody writes such records by hand, admins included; change the data at its source, the next update brings it here. `source` and `as_of` say where the records come from and how current they are, and your assistant names them when an answer depends on it.
 
 ### Before you write
 
@@ -307,7 +309,7 @@ Where your organisation has switched it on, you can send an entry or a skill to 
 | A save says a limit is reached | The message names the limit (entries, bytes, skills or versions). Archive or delete something, or ask an instance admin to raise the limit; `space_members` shows the limits and usage of a space to its admins |
 | An approval-related message you do not understand | Ask a curator of the space, `space_contacts` names them |
 | "Nothing was written" after writing records | At least one record was refused, so none was saved. The answer names the record and the field; fix it, or write leniently |
-| You cannot write in a collection | Only admins write it (`writes_by: admins`), or your role in the space is reader. Ask a space admin |
+| You cannot write in a collection | Only admins write it (`writes_by: admins`), its records come from a source (`writes_by: supplier`, change them there), or your role in the space is reader. Ask a space admin |
 | "The record is at revision …" | Somebody changed the record since your assistant read it. Let it load the record again and repeat the change |
 | "Likely duplicates" | A record with the same compare values exists. Change that one, or confirm that you want a second record |
 | The upload link does not work | It works once and for 15 minutes. Start a new import; a file over 100 MB, or over what the proxy of your instance allows, is refused |

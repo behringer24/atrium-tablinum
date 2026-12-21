@@ -476,3 +476,55 @@ func TestCollectionTimeoutHintThroughTools(t *testing.T) {
 		t.Fatalf("stopped query of an admin: %q", msg)
 	}
 }
+
+// A supplied collection through the tools: the admin names the supplier, only it writes, everybody sees where
+// the records come from and how current they are, and the admin detaches it again.
+func TestSuppliedCollectionThroughTools(t *testing.T) {
+	e := setup(t, 0)
+	sales := e.team(t, "sales", "Sales", false, map[string]authz.Role{"lead@x.de": authz.Admin, "rep@x.de": authz.Author})
+	lead := e.session(t, "lead@x.de")
+	e.mustCall(t, lead, "manage_collection", map[string]any{"action": "create", "space": "sales", "name": "Partners", "fields": partnerFields, "key": []any{"partner_id"}})
+	id := e.serviceAccount(t, "feed", map[uuid.UUID]authz.Role{sales.ID: authz.Author})
+	svc := e.serviceSession(t, id, "feed")
+
+	if _, msg := e.call(t, lead, "manage_collection", map[string]any{"action": "supplier", "collection": "partners", "supplier": "feed@service.invalid"}); !strings.Contains(msg, "confirm=true") {
+		t.Fatalf("supplier without confirmation: %q", msg)
+	}
+	if _, msg := e.call(t, lead, "manage_collection", map[string]any{"action": "supplier", "collection": "partners", "supplier": "rep@x.de", "confirm": true}); !strings.Contains(msg, "not a service account") {
+		t.Fatalf("a person as supplier: %q", msg)
+	}
+	out := e.mustCall(t, lead, "manage_collection", map[string]any{"action": "supplier", "collection": "partners", "supplier": "feed@service.invalid", "confirm": true})
+	if col := out["collection"].(map[string]any); col["writes_by"] != "supplier" || col["supplied_by"] != "feed@service.invalid" || col["can_write"] != false {
+		t.Fatalf("supplied: %v", col)
+	}
+	rep := e.session(t, "rep@x.de")
+	if _, msg := e.call(t, rep, "write_objects", map[string]any{"collection": "partners", "records": []any{
+		map[string]any{"data": map[string]any{"partner_id": "P-1", "company_name": "Alpha"}}}}); !strings.Contains(msg, "change them at the source") {
+		t.Fatalf("an author wrote into a supplied collection: %q", msg)
+	}
+	e.mustCall(t, svc, "write_objects", map[string]any{"collection": "partners", "records": []any{
+		map[string]any{"data": map[string]any{"partner_id": "P-1", "company_name": "Alpha"}}}})
+	if _, msg := e.call(t, lead, "manage_collection", map[string]any{"action": "source", "collection": "partners", "source": "CRM"}); !strings.Contains(msg, "supplier") {
+		t.Fatalf("the admin set the source of a supplied collection: %q", msg)
+	}
+	e.mustCall(t, svc, "manage_collection", map[string]any{"action": "source", "collection": "partners", "source": "CRM export", "as_of": "2026-12-20T06:00:00Z"})
+	q := e.mustCall(t, rep, "query_objects", map[string]any{"collection": "partners"})
+	if q["source"] != "CRM export" || q["as_of"] != "2026-12-20T06:00:00Z" {
+		t.Fatalf("query without source and date: %v", q)
+	}
+	list := e.mustCall(t, rep, "list_collections", map[string]any{})
+	if c := list["collections"].([]any)[0].(map[string]any); c["writes_by"] != "supplier" || c["as_of"] != "2026-12-20T06:00:00Z" {
+		t.Fatalf("list: %v", c)
+	}
+
+	out = e.mustCall(t, lead, "manage_collection", map[string]any{"action": "supplier", "collection": "partners", "remove": true, "confirm": true})
+	if col := out["collection"].(map[string]any); col["writes_by"] != "authors" || col["supplied_by"] != nil || col["can_write"] != true {
+		t.Fatalf("detached: %v", col)
+	}
+	e.mustCall(t, rep, "write_objects", map[string]any{"collection": "partners", "records": []any{
+		map[string]any{"data": map[string]any{"partner_id": "P-2", "company_name": "Beta"}}}})
+	e.mustCall(t, lead, "manage_collection", map[string]any{"action": "source", "collection": "partners", "source": "", "as_of": ""})
+	if d := e.mustCall(t, rep, "describe_collection", map[string]any{"collection": "partners"}); d["source"] != nil || d["as_of"] != nil {
+		t.Fatalf("source not cleared: %v", d)
+	}
+}

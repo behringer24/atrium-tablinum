@@ -129,6 +129,9 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 			return fmt.Errorf("migration account: %w", err)
 		}
 		err = db.Migrate(ctx, mpool, db.Embedding{Model: cfg.Embedding.Model, Dimensions: cfg.Embedding.Dimensions, AllowDimensionChange: cfg.Embedding.AllowDimensionChange})
+		if err == nil {
+			err = db.MigrateEdition(ctx, mpool, edition.Migrations())
+		}
 		mpool.Close()
 		if err != nil {
 			return err
@@ -141,6 +144,9 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 	defer pool.Close()
 	if migrationURL == cfg.Database.URL {
 		if err := db.Migrate(ctx, pool, db.Embedding{Model: cfg.Embedding.Model, Dimensions: cfg.Embedding.Dimensions, AllowDimensionChange: cfg.Embedding.AllowDimensionChange}); err != nil {
+			return err
+		}
+		if err := db.MigrateEdition(ctx, pool, edition.Migrations()); err != nil {
 			return err
 		}
 	}

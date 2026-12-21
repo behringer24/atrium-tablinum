@@ -252,3 +252,28 @@ func TestColumnNameAndCSV(t *testing.T) {
 		t.Fatalf("windows-1252: %q", rec)
 	}
 }
+
+func TestKeyForReadsValuesLikeAWrite(t *testing.T) {
+	sc := Schema{Fields: []Field{
+		{Name: "partner_id", Type: TypeText, Required: true, Normalize: []string{NormTrim, NormCase, NormSeparators}},
+		{Name: "year", Type: TypeInteger, Required: true},
+		{Name: "name", Type: TypeText},
+	}, Key: []string{"partner_id", "year"}}
+	a, err := sc.KeyFor(map[string]any{"partner_id": " P-10042 ", "year": "2026", "name": "ignored"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := sc.KeyFor(map[string]any{"partner_id": "p10042", "year": 2026})
+	if err != nil || a != b {
+		t.Fatalf("keys %q and %q differ: %v", a, b, err)
+	}
+	if _, err := sc.KeyFor(map[string]any{"partner_id": "P-1", "year": "twenty"}); err == nil {
+		t.Fatal("a key value of the wrong type was accepted")
+	}
+	if _, err := sc.KeyFor(map[string]any{"year": 2026}); err == nil {
+		t.Fatal("a missing key field was accepted")
+	}
+	if _, err := (Schema{Fields: sc.Fields}).KeyFor(map[string]any{"partner_id": "P-1"}); err == nil {
+		t.Fatal("a collection without a key gave a key")
+	}
+}

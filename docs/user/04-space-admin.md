@@ -220,6 +220,20 @@ Records have no drafts and no review: what is written is visible to every reader
 
 Everybody sees the setting in `list_collections` and `describe_collection` (`writes_by`). Each change is in the audit log.
 
+### Source and supplier
+
+Say where the records of a collection come from and how current they are, so that every answer can name it:
+
+- *"The partners come from the CRM export of the sales team, as of 1 December."* (`source` with `source` and `as_of`). `describe_collection`, `list_collections` and every answer of `query_objects` show both; an empty value removes them.
+
+When another system keeps a collection up to date through a **service account** (part of Atrium Pro, set up by an instance admin), name that account the collection's **supplier**:
+
+- *"From now on, partners-feed@service.invalid supplies the collection 'partners'."* (`supplier` with the address, after your confirmation). From then on only the supplier writes the records: nobody adds, changes, imports or deletes any by hand, you included, and `writes_by` says `supplier`. The account needs the role of an author in the collection (`space_add_member`). It sets `source` and `as_of` itself after each update.
+- You keep the schema: fields, indexes, archiving and deleting stay with you. Tell the people who run the supplier before you change fields, because their mapping has to fit the new schema; a supplier stops rather than write into fields that changed.
+- *"Detach the supplier of 'partners'."* (`supplier` with `remove=true`, after your confirmation) gives the records back to the people; updates from the source no longer arrive.
+
+The lock covers the whole collection: data that partly comes from a source and partly from people belongs in two collections, linked with relations where needed. Relations of supplied records are linked as before, by those who would write the collection without a supplier.
+
 ### Changing the schema
 
 A schema change always sends the complete new field list: your assistant takes the current one from `describe_collection`, changes what you say and shows you the result. Atrium compares it with the current schema:
@@ -444,6 +458,8 @@ Ask an instance admin when you need to:
 **Why did I not get a hint for my small collection?** Below 10,000 records (the default) a query is fast enough without an index, so Atrium does not suggest one. You can still set one.
 
 **Why can authors not write in my new collection?** In a space where approval is mandatory, a new collection is written by admins only. Open it to authors with `admins_only=false` if that is what you want.
+
+**Why can I not change a record although I am admin of the collection?** It is supplied (`writes_by: supplier`): its records come from another system and are changed there. If the collection should be maintained by hand from now on, detach the supplier.
 
 **Why may the authors of my space not link entries?** In a space with mandatory approval only curators and admins link entries, because a relation takes effect at once and has no draft to review; they are the ones who approve. Authors still link the records of collections they may write.
 

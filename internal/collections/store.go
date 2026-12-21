@@ -150,7 +150,19 @@ type Collection struct {
 	MigratedAt *time.Time
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	// Supplier is the service account that supplies the records (a supplied collection): its records come
+	// from a source outside Atrium, and nobody but this account writes, imports or deletes them, admins
+	// included. Nil: people write them, as WriteRole says. SupplierEmail is its address.
+	Supplier      *uuid.UUID
+	SupplierEmail string
+	// Source says where the records come from and AsOf how current they are; shown with the collection and
+	// with every query. Set by the supplier, or by those who manage a collection that has none.
+	Source string
+	AsOf   *time.Time
 }
+
+// Supplied says whether the records come from a supplier.
+func (c Collection) Supplied() bool { return c.Supplier != nil }
 
 // WriteRole is the least role that writes records.
 func (c Collection) WriteRole() authz.Role {
@@ -171,7 +183,8 @@ func (c Collection) auditSpace() uuid.UUID {
 
 const collectionSelect = `
 SELECT s.id, s.slug, s.name, s.description, s.status = 'archived', s.inherit_members, s.require_approval, s.parent_id,
-       c.schema_version, c.fields, c.key_fields, c.compare_fields, c.document_id, c.migrated_at, c.created_at, c.updated_at
+       c.schema_version, c.fields, c.key_fields, c.compare_fields, c.document_id, c.migrated_at, c.created_at, c.updated_at,
+       c.supplier_id, coalesce((SELECT u.email FROM users u WHERE u.id = c.supplier_id), ''), c.source, c.as_of
 FROM spaces s JOIN collections c ON c.space_id = s.id `
 
 type rowScanner interface{ Scan(dest ...any) error }
@@ -183,7 +196,8 @@ func scanCollection(r rowScanner) (Collection, uuid.UUID, error) {
 		fields []byte
 	)
 	err := r.Scan(&c.ID, &c.Slug, &c.Name, &c.Description, &c.Archived, &c.Inherits, &c.AdminsOnly, &parent,
-		&c.Version, &fields, &c.Schema.Key, &c.Schema.Compare, &c.DocumentID, &c.MigratedAt, &c.CreatedAt, &c.UpdatedAt)
+		&c.Version, &fields, &c.Schema.Key, &c.Schema.Compare, &c.DocumentID, &c.MigratedAt, &c.CreatedAt, &c.UpdatedAt,
+		&c.Supplier, &c.SupplierEmail, &c.Source, &c.AsOf)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Collection{}, uuid.Nil, ErrNotFound
 	}

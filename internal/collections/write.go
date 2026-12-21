@@ -167,6 +167,18 @@ func (s *Store) writable(ctx context.Context, q interface {
 	if c.Archived || !a.Roles.Can(c.ID, authz.Reader) {
 		return Collection{}, ErrNotFound
 	}
+	if c.Supplied() {
+		// The records come from a source: its supplier alone writes them, admins included. The supplier
+		// needs the role of an author; being named by those who manage the collection stands in for
+		// admins_only, which a service account could never meet.
+		if *c.Supplier != a.User.ID {
+			return Collection{}, errors.Join(ErrForbidden, errSupplied(c))
+		}
+		if !a.Roles.Can(c.ID, authz.Author) {
+			return Collection{}, ErrForbidden
+		}
+		return c, nil
+	}
 	if !a.Roles.Can(c.ID, c.WriteRole()) {
 		if c.AdminsOnly {
 			return Collection{}, errors.Join(ErrForbidden, errors.New("only admins write the records of this collection"))
