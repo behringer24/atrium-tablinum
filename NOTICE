@@ -6,4 +6,6 @@ The license grants no rights to the names "Atrium Tablinum" or "behringer24".
 
 This product includes open source components under the MIT, BSD-3-Clause and
 Apache-2.0 licenses (see go.mod for the list). They remain under their own
-licenses; their notices are kept in the respective modules.
+licenses. The container image carries their license and notice files, and the
+one of the Go standard library, in /licenses/modules; /licenses/modules.txt
+lists the components with their versions.
