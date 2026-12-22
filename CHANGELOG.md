@@ -16,6 +16,10 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 - **Licences of the components in the image:** the image carries the licence and notice files of the Go standard library and of every module in the binary in `/licenses/modules`, and `/licenses/modules.txt` lists the modules with their versions. Until now it had only `LICENSE` and `NOTICE`. A module without a licence file stops the image build. See [Supply chain](docs/release.md#supply-chain).
 - **Migrations of an edition:** an edition can bring tables of its own. Their migrations run after the core's at every start, with the account that owns the schema, in their own sequence recorded in `edition_goose_db_version`. The Community edition has none.
 
+### Security
+- **Current Alpine packages in the image:** the image build installs the updates of the base image's packages. This brings `busybox` 1.38.0-r13, which fixes CVE-2026-38753, CVE-2026-38755, CVE-2026-124747 and CVE-2025-60876. See [Supply chain](docs/release.md#supply-chain).
+- **Dependencies updated:** `aws-sdk-go-v2` 1.51.0 with `config` 1.34.1 and `bedrockruntime` 1.66.1, `smithy-go` 1.31.0 and `golang.org/x/text` 0.45.0. `govulncheck` reports nothing.
+
 ## [0.10.0] - 2026-12-18
 
 Reliable knowledge: entries that sum up others archive their sources, reviews announce themselves, and the daily report of the instance admins says how much room Atrium takes and leaves. The tool list is half the size.

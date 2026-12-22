@@ -34,7 +34,10 @@ RUN set -e; out=/out/licenses; mkdir -p "$out/modules/std"; \
     done < /tmp/modules
 
 FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
-RUN apk add --no-cache ca-certificates tzdata \
+# Security updates that the pinned base image does not have yet. The build passes the day (PACKAGES_DATE), so that a
+# layer cache does not keep the packages of an earlier day.
+ARG PACKAGES_DATE=
+RUN echo "Alpine packages of ${PACKAGES_DATE:-today}" && apk upgrade --no-cache && apk add --no-cache ca-certificates tzdata \
     && adduser -D -u 10001 atrium
 USER atrium
 COPY --from=build /out/atrium-tablinum /usr/local/bin/atrium-tablinum
