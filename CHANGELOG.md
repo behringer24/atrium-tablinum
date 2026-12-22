@@ -17,6 +17,7 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 - **Migrations of an edition:** an edition can bring tables of its own. Their migrations run after the core's at every start, with the account that owns the schema, in their own sequence recorded in `edition_goose_db_version`. The Community edition has none.
 
 ### Security
+- **Current Alpine packages in the image:** the image build installs the updates of the base image's packages. This brings `busybox` 1.38.0-r13, which fixes CVE-2026-38753, CVE-2026-38755, CVE-2026-124747 and CVE-2025-60876. See [Supply chain](docs/release.md#supply-chain).
 - **Dependencies updated:** `aws-sdk-go-v2` 1.51.0 with `config` 1.34.1 and `bedrockruntime` 1.66.1, `smithy-go` 1.31.0 and `golang.org/x/text` 0.45.0. `govulncheck` reports nothing.
 
 ## [0.10.0] - 2026-12-18
