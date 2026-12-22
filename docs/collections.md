@@ -149,7 +149,7 @@ Every collection can say **where its records come from** (`source`, one line of 
 
 ### Supplied collections
 
-The records of a collection can come from another system that keeps them up to date: a tool outside Atrium writes them with a **service account** (service accounts are part of [Atrium Pro](pro/service-accounts.md)). An admin of the collection names that account its **supplier** (`manage_collection`, action `supplier`, with the address of the account and `confirm=true`). From then on:
+The records of a collection can come from another system that keeps them up to date: a tool outside Atrium writes them with a **service account** (service accounts are part of [Atrium Pro](pro/service-accounts.md); its [knowledge pipelines](pro/knowledge-pipelines.md) do this for databases without a tool of your own). An admin of the collection names that account its **supplier** (`manage_collection`, action `supplier`, with the address of the account and `confirm=true`). From then on:
 
 - **Only the supplier writes the records.** Nobody else adds, changes, imports or deletes any, the admins of the collection included: a change made by hand would be overwritten by the next update anyway, and it would mix what the source says with what somebody typed. The tools refuse with the hint to change the data at the source. `writes_by` says `supplier`, `supplied_by` names the account.
 - The supplier needs the role of an **author** in the collection, given like any other role. Naming it stands in for `admins_only`, which a service account never meets.
@@ -251,7 +251,7 @@ Collections often hold personal data (contact persons, for example). The rules f
 
 - Joins between collections, and queries along several relations ([Relations](relations.md) go one step).
 - Rights per field or per record; the IBAN field is a check of values, not a right.
-- A connection of its own to a CRM or ERP: data is entered by hand, through the chat or a file, or written by a tool outside Atrium that supplies the collection ([Supplied collections](#supplied-collections)).
+- In the Community edition, a connection to a CRM, a shop or another database (in the Pro edition: [knowledge pipelines](pro/knowledge-pipelines.md)): data is entered by hand, through the chat or a file, or written by a tool outside Atrium that supplies the collection ([Supplied collections](#supplied-collections)).
 - A lock per field, so that a supplier keeps some fields and people maintain the others: the lock covers the whole collection.
 - An embedding of record texts for a semantic search over records.
 - Moving a collection to another space.
