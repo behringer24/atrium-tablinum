@@ -4,6 +4,10 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-23
+
+Collections kept up to date from other systems: a collection says where its records come from and how current they are, a service account can supply it, and the knowledge pipelines of the Pro edition fill it from a database. Instance admins see the room Atrium takes at any time and can give back what a big deletion left behind.
+
 ### Upgrade notes
 - **Database migration 00031** adds three columns to `collections`: `supplier_id`, `source` (empty) and `as_of`. Nothing changes for existing collections; the down migration drops the columns.
 - **Database migration 00030** adds the table `maintenance_runs` (the rebuilds that instance admins asked for, 50 at most). Going back with the down migration drops it.
@@ -356,7 +360,8 @@ Planned work is listed in the [ROADMAP.md](ROADMAP.md).
 
 First release: MCP server in Go with spaces and roles, hybrid search (pgvector and full text), OAuth 2.1 with Google, Entra and generic OIDC, approval workflow, audit log, offboarding and a selectable embedding backend (TEI, OpenAI compatible, Bedrock). The image is published to the GitHub Container Registry.
 
-[Unreleased]: https://github.com/behringer24/atrium-tablinum/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/behringer24/atrium-tablinum/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/behringer24/atrium-tablinum/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/behringer24/atrium-tablinum/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/behringer24/atrium-tablinum/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/behringer24/atrium-tablinum/compare/v0.8.1...v0.8.2
