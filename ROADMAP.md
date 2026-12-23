@@ -55,7 +55,7 @@ Collections of structured records are built ([docs/collections.md](docs/collecti
 - **Very large exports:** `export_objects` exports one collection, and `export_knowledge` takes the collections of a space along (as JSON with schema and manifest). Still open is a background job with progress for very large exports, if the load test shows that downloads take too long.
 - **Relations, next steps:** queries along several relations and joins between collections only for concrete use cases.
 - **Merging duplicates**, and a way to clear a value through an import (empty cells leave a field as it is).
-- **Machine feeds** from a CRM or ERP with stable external keys, through the service accounts of the Pro edition, like the sync of Git files.
+- **Machine feeds, remainder:** collections from MySQL, MariaDB, PostgreSQL and Metabase are built (a Pro feature, see [Knowledge pipelines](docs/pro/knowledge-pipelines.md)). Still open: a notice when a run fails or is held, and an end for the history of the runs.
 
 ### Documentation and operations
 

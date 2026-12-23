@@ -166,6 +166,8 @@ Each entry gets a reference to its original (`origin_base` plus the path) with t
 
 ## Supplying a collection
 
+For a MySQL, MariaDB or PostgreSQL database, or one behind Metabase, you need no tool of your own: [knowledge pipelines](knowledge-pipelines.md) do this. This section is for every other source.
+
 A tool that keeps the records of a [collection](../collections.md) up to date from another system writes them with a service account, through `write_objects` like a person. So that the records stay what the source says, an admin of the collection names the account its **supplier**:
 
 *"From now on, partners-feed@service.invalid supplies the collection 'partners'."* (`manage_collection`, action `supplier`, after a confirmation)

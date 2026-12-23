@@ -226,7 +226,7 @@ Say where the records of a collection come from and how current they are, so tha
 
 - *"The partners come from the CRM export of the sales team, as of 1 December."* (`source` with `source` and `as_of`). `describe_collection`, `list_collections` and every answer of `query_objects` show both; an empty value removes them.
 
-When another system keeps a collection up to date through a **service account** (part of Atrium Pro, set up by an instance admin), name that account the collection's **supplier**:
+When another system keeps a collection up to date through a **service account** (part of Atrium Pro, set up by an instance admin), name that account the collection's **supplier** (a [knowledge pipeline](../pro/knowledge-pipelines.md), which reads another database, does this by itself; detach it only together with the instance admin):
 
 - *"From now on, partners-feed@service.invalid supplies the collection 'partners'."* (`supplier` with the address, after your confirmation). From then on only the supplier writes the records: nobody adds, changes, imports or deletes any by hand, you included, and `writes_by` says `supplier`. The account needs the role of an author in the collection (`space_add_member`). It sets `source` and `as_of` itself after each update.
 - You keep the schema: fields, indexes, archiving and deleting stay with you. Tell the people who run the supplier before you change fields, because their mapping has to fit the new schema; a supplier stops rather than write into fields that changed.

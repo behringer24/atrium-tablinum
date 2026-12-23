@@ -132,6 +132,10 @@ What to know:
 
 Tools that work on their own (a script, a CI job that keeps a repository's Markdown files up to date in Atrium) use a **service account** with a token, not a person's login. You create the account and its token on the server with a command (never through an assistant, so that the secret does not end up in a chat), give it a role in a space with `space_add_member` (its address is `name@service.invalid`, and its role is capped at curator), and manage it afterwards with `admin_service_accounts`: list the accounts and tokens, lock and unlock an account, revoke a token, name another responsible person. Service accounts do not count against the user limit and are never instance admins. The whole procedure, the sync of a Git repository and what happens when the licence ends are in [Connecting other systems](../pro/service-accounts.md).
 
+### Knowledge pipelines (Pro)
+
+A pipeline keeps a collection up to date from a database of another system (MySQL, MariaDB, PostgreSQL, or one behind Metabase). The person who runs the server sets up a second program, the worker, with the connections; you design, preview and approve the pipelines in the chat (`admin_pipeline_connections`, `admin_pipelines`). Look at the list of the pipelines regularly: a failed or held run sends no notice. Everything about it is in [Knowledge pipelines](../pro/knowledge-pipelines.md).
+
 ### Groups
 
 Local groups (`admin_groups`: `list`, `create`, `rename`, `delete`, `add_member`, `remove_member`) let you give a role to a set of people at once, for example "support-team". Groups from the identity provider are visible but read-only, and are not yet synchronised from the login token. Deleting a group needs your confirmation.

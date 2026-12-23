@@ -4,11 +4,16 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-23
+
+Collections kept up to date from other systems: a collection says where its records come from and how current they are, a service account can supply it, and the knowledge pipelines of the Pro edition fill it from a database. Instance admins see the room Atrium takes at any time and can give back what a big deletion left behind.
+
 ### Upgrade notes
 - **Database migration 00031** adds three columns to `collections`: `supplier_id`, `source` (empty) and `as_of`. Nothing changes for existing collections; the down migration drops the columns.
 - **Database migration 00030** adds the table `maintenance_runs` (the rebuilds that instance admins asked for, 50 at most). Going back with the down migration drops it.
 
 ### Added
+- **Knowledge pipelines (Pro, feature `pipelines`):** a collection is kept up to date from a database of another system: MySQL, MariaDB and PostgreSQL directly, others through Metabase. A second program, the worker `atrium-etl` (`ghcr.io/behringer24/atrium-etl`, always in the version of the server), holds the connections and their passwords; instance admins design, preview and approve the queries in the chat (`admin_pipeline_connections`, `admin_pipelines`). Full and delta runs on a schedule, a rule for records the source no longer has, and a stop before an unusually large deletion. See [Knowledge pipelines](docs/pro/knowledge-pipelines.md).
 - **Room taken and left in `admin_health`:** the answer has a block `storage` with what the daily report says (size of the database with its three largest tables, the growth over the last days, the free space of the disks), measured when you ask, and a check `disk_space`. A disk that runs low (`storage.warn_free_percent`, `storage.warn_free_gb`) makes the check fail, so the instance admins are told with `health_changed` as soon as it happens, not only in the next report. See [Disk space and database size](docs/user/05-instance-admin.md#disk-space-and-database-size).
 - **Rebuilding bloated tables and indexes (`admin_maintenance`, instance admins):** after a big import that was deleted again, Postgres keeps the file space, and an index shrinks only when it is rebuilt, so the database can take far more than its data justifies. `action=plan` lists the tables and indexes that take much more room than their rows justify (read-only, from the catalogue). `action=run` rebuilds them after a confirmation: indexes with `REINDEX CONCURRENTLY` (reads and writes go on, a rebuild that cannot get its lock within 5 seconds is skipped), tables only with the new setting `maintenance.allow_rewrite` (`VACUUM FULL`, which locks the table). Only names from a fresh plan are taken, the free room is checked first, the work is done by the account that owns the schema, in the background (new task `maintenance`), and `action=status` shows the sizes before and after. Audited as `maintenance_run` and `maintenance_done`. The daily report of an instance admin gets a line when something could be rebuilt (information only). See [Rebuilding tables and indexes](docs/user/05-instance-admin.md#rebuilding-tables-and-indexes) and [docs/design/maintenance.md](docs/design/maintenance.md).
 - **Where the records come from (`source`, `as_of`):** a collection can say where its records come from and how current they are (`manage_collection`, action `source`). `describe_collection` and `list_collections` show both, and every answer of `query_objects` carries them, so that an assistant can say "as of 20 December" when the answer depends on it. Audited as `collection_source`. See [Source and supplier](docs/collections.md#source-and-supplier).
@@ -355,7 +360,8 @@ Planned work is listed in the [ROADMAP.md](ROADMAP.md).
 
 First release: MCP server in Go with spaces and roles, hybrid search (pgvector and full text), OAuth 2.1 with Google, Entra and generic OIDC, approval workflow, audit log, offboarding and a selectable embedding backend (TEI, OpenAI compatible, Bedrock). The image is published to the GitHub Container Registry.
 
-[Unreleased]: https://github.com/behringer24/atrium-tablinum/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/behringer24/atrium-tablinum/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/behringer24/atrium-tablinum/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/behringer24/atrium-tablinum/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/behringer24/atrium-tablinum/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/behringer24/atrium-tablinum/compare/v0.8.1...v0.8.2
