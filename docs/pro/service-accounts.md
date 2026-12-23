@@ -10,6 +10,7 @@ This guide is for the **instance admins** of an organisation that runs the **Pro
 - [Managing accounts and tokens](#managing-accounts-and-tokens)
 - [Rotating a token](#rotating-a-token)
 - [Keeping a Git repository in Atrium](#keeping-a-git-repository-in-atrium)
+- [Supplying a collection](#supplying-a-collection)
 - [What people see](#what-people-see)
 - [Limits and security](#limits-and-security)
 - [When the licence ends](#when-the-licence-ends)
@@ -162,6 +163,21 @@ Each entry gets a reference to its original (`origin_base` plus the path) with t
 **Protection against a wrong directory.** If no file matches, or if more than half of the entries (at least five) would be archived, the sync archives **nothing** and fails with a message. That is much more often a wrong pattern or an empty checkout than a clean-out. If it is a clean-out, run once with `--allow-mass-archive`.
 
 **Spaces with approval.** New entries are drafts there, whatever the account's role, and a person who is curator of the space releases them once (`review_knowledge`). After that an **author** account cannot replace an entry that is approved: the sync reports that for the file and goes on. A **curator** account replaces approved entries directly, so later changes of the files go live without a second look. Decide for each space whether the text that comes straight from a repository may do that; a space where it may not should not be fed by a curator account.
+
+## Supplying a collection
+
+For a MySQL, MariaDB or PostgreSQL database, or one behind Metabase, you need no tool of your own: [knowledge pipelines](knowledge-pipelines.md) do this. This section is for every other source.
+
+A tool that keeps the records of a [collection](../collections.md) up to date from another system writes them with a service account, through `write_objects` like a person. So that the records stay what the source says, an admin of the collection names the account its **supplier**:
+
+*"From now on, partners-feed@service.invalid supplies the collection 'partners'."* (`manage_collection`, action `supplier`, after a confirmation)
+
+- Give the account the role of an **author** in the collection (or its space) and no more. The supplier then writes the records even where only admins write them otherwise (`admins_only`), which a service account could never do on its own.
+- From then on **only the supplier writes, imports and deletes records**, admins included; `writes_by` says `supplier`. The tool sets where the records come from and how current they are after each update (`manage_collection`, action `source`, with `source` and `as_of`), and every query shows both.
+- The schema stays with the admins of the collection. A tool should check before each update that its mapping still fits and stop when it does not.
+- Detaching the supplier (`remove=true`) gives the records back to the people. Locking the account stops the updates; the collection stays supplied until an admin detaches it.
+
+Details in [Supplied collections](../collections.md#supplied-collections).
 
 ## What people see
 

@@ -17,7 +17,7 @@ import (
 func storageInfo(ctx context.Context, pool *pgxpool.Pool, cfg config.Storage) *notify.StorageInfo {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	info := &notify.StorageInfo{WarnFreePercent: cfg.WarnFreePercent, WarnFreeBytes: uint64(cfg.WarnFreeGB) << 30}
+	info := diskInfo(cfg)
 	if d, err := storage.Measure(ctx, pool, 3); err != nil {
 		info.DatabaseErr = err.Error()
 	} else {
@@ -29,6 +29,13 @@ func storageInfo(ctx context.Context, pool *pgxpool.Pool, cfg config.Storage) *n
 			info.Largest = append(info.Largest, notify.TableSize{Name: t.Name, Bytes: t.Bytes})
 		}
 	}
+	return info
+}
+
+// diskInfo reads only the disks named in the configuration (the one the server runs on if none is named), with the
+// limits that make one of them "running low". It is cheap enough for a check that runs every minute.
+func diskInfo(cfg config.Storage) *notify.StorageInfo {
+	info := &notify.StorageInfo{WarnFreePercent: cfg.WarnFreePercent, WarnFreeBytes: uint64(cfg.WarnFreeGB) << 30}
 	paths := cfg.DiskPaths
 	if len(paths) == 0 {
 		paths = storage.DefaultPaths()

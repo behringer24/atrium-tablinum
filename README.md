@@ -22,7 +22,7 @@ The first model load of `tei-embed` takes a few minutes; until then `/readyz` re
 
 Releases and the prebuilt image from the GitHub Container Registry: [docs/release.md](docs/release.md).
 
-Editions (Community and Pro, what each has): [docs/licensing.md](docs/licensing.md). Using a Pro licence: [docs/pro/pro-edition.md](docs/pro/pro-edition.md). Building the Community edition yourself: [docs/release.md](docs/release.md#build-from-source-community).
+Editions (Community and Pro, what each has): [docs/licensing.md](docs/licensing.md). Using a Pro licence: [docs/pro/pro-edition.md](docs/pro/pro-edition.md). Keeping collections up to date from other databases (Pro): [docs/pro/knowledge-pipelines.md](docs/pro/knowledge-pipelines.md). Building the Community edition yourself: [docs/release.md](docs/release.md#build-from-source-community).
 
 Contributing: [CONTRIBUTING.md](CONTRIBUTING.md); contributions need the [Contributor License Agreement](CLA.md).
 
@@ -72,4 +72,4 @@ Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Wha
 
 ## License
 
-Atrium Tablinum is licensed under the [Elastic License 2.0](LICENSE), see also [NOTICE](NOTICE). This is source-available software, not an open source license in the sense of the OSI. The Community edition is for up to 8 active user accounts; for more, see [Editions](docs/licensing.md).
+Atrium Tablinum is licensed under the [Elastic License 2.0](LICENSE), see also [NOTICE](NOTICE). This is source-available software, not an open source license in the sense of the OSI. The container image carries these two files and the license and notice files of the open source components it contains in `/licenses`. The Community edition is for up to 8 active user accounts; for more, see [Editions](docs/licensing.md).

@@ -255,7 +255,8 @@ storage:
   # the same machine, mount any directory of that disk into the server container and name its
   # path here; do not mount the database files. A disk is running low when less than
   # warn_free_percent of it or less than warn_free_gb gigabytes are free: the report is then sent
-  # even when nothing else happened. 0 switches a warning off.
+  # even when nothing else happened, and the check disk_space of admin_health fails (which tells the
+  # instance admins with health_changed). 0 switches a warning off.
   # docs/user/05-instance-admin.md, "Disk space and database size".
   disk_paths: []
   warn_free_percent: 15
@@ -263,3 +264,10 @@ storage:
 
 tools:
   descriptions: {}
+
+maintenance:
+  # admin_maintenance lets an instance admin rebuild tables and indexes that take much more room than their rows
+  # justify (after a big import that was deleted again). Indexes are rebuilt without blocking readers and writers.
+  # allow_rewrite also allows rewriting a table (VACUUM FULL), which locks it while it runs.
+  # docs/user/05-instance-admin.md, "Rebuilding tables and indexes".
+  allow_rewrite: false

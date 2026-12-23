@@ -23,9 +23,10 @@ Atrium Tablinum comes in two editions.
 | Separating content from operations (instance admins without automatic access to all team spaces) | | yes |
 | Spaces below other spaces with inherited rights; collections with members of their own, or closed to their space | | yes |
 | Service accounts and tokens, the Git sync (connecting other systems) | | yes |
+| Knowledge pipelines: collections kept up to date from MySQL, MariaDB, PostgreSQL or Metabase | | yes |
 | Further features for scale, integration and governance | | planned, see the [roadmap](../ROADMAP.md) |
 
-Each feature of the guides says which edition has it. How a Pro licence is installed and what the guided offboarding, the separation of content from operations, spaces below other spaces and collections with members of their own do: [Atrium Pro](pro/pro-edition.md). Service accounts and the sync of a Git repository: [Connecting other systems](pro/service-accounts.md).
+Each feature of the guides says which edition has it. How a Pro licence is installed and what the guided offboarding, the separation of content from operations, spaces below other spaces and collections with members of their own do: [Atrium Pro](pro/pro-edition.md). Service accounts and the sync of a Git repository: [Connecting other systems](pro/service-accounts.md). Collections from other databases: [Knowledge pipelines](pro/knowledge-pipelines.md).
 
 ## FAQ
 

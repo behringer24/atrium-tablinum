@@ -5,7 +5,7 @@ A release is a tag of the form `vX.Y.Z` on this repository, also as a pre-releas
 | Tag in the repo | Image tags |
 |---|---|
 | `v1.2.3` | `1.2.3`, `1.2`, `1`, `latest` |
-| `v0.10.0` | `0.10.0`, `0.10`, `latest` (no tag `0` for 0.x) |
+| `v0.11.0` | `0.11.0`, `0.11`, `latest` (no tag `0` for 0.x) |
 | `v1.2.3-rc1` | `1.2.3-rc1` (no `latest`) |
 
 ## Publishing
@@ -60,8 +60,8 @@ With Docker, from a checkout of a release tag (use `main` or `dev` only for test
 ```bash
 git clone https://github.com/behringer24/atrium-tablinum.git
 cd atrium-tablinum
-git checkout v0.10.0
-docker build --build-arg VERSION=0.10.0 -t atrium-tablinum:0.10.0 .
+git checkout v0.11.0
+docker build --build-arg VERSION=0.11.0 -t atrium-tablinum:0.11.0 .
 ```
 
 `docker compose up -d` builds the same image by itself (`build: .` in `docker-compose.yml`), so a separate `docker build` is only needed to name or reuse the image. Without `VERSION`, `server_info` reports `dev`. `docker buildx build --platform linux/amd64,linux/arm64 ...` builds for both platforms.
@@ -77,7 +77,7 @@ The database migrations are part of the binary; Postgres with pgvector and an em
 
 ## Using the image
 
-In the Compose file, instead of `build: .` put the address with a fixed version, e.g. `ghcr.io/behringer24/atrium-tablinum:0.10.0`. A fixed version is better than `latest` because an update then happens deliberately.
+In the Compose file, instead of `build: .` put the address with a fixed version, e.g. `ghcr.io/behringer24/atrium-tablinum:0.11.0`. A fixed version is better than `latest` because an update then happens deliberately.
 
 If pulling needs a login, use a token (personal access token classic with `read:packages`):
 
@@ -90,10 +90,11 @@ echo "$TOKEN" | docker login ghcr.io -u <user> --password-stdin
 What the build depends on is pinned and checked:
 
 - **Go toolchain:** `go.mod` names the patch release (`toolchain go1.27.5`), so a local `go` and the CI use the same one (`setup-go` reads it from `go.mod`, and `govulncheck` runs with it), and the Dockerfile builds with `golang:1.27.5-alpine`. The standard library is part of what you ship: update the patch release when `govulncheck` reports a fix, in `go.mod` and in the base image together, so that what the CI tests and checks is what the image contains. Dependabot proposes a new base image; raise the toolchain of `go.mod` with it.
-- **Base images** are pinned by tag and digest (`golang:1.27.5-alpine@sha256:...`, `alpine:3.25@sha256:...`). To update one, take the new digest with `docker buildx imagetools inspect <image>`.
+- **Base images** are pinned by tag and digest (`golang:1.27.5-alpine@sha256:...`, `alpine:3.25@sha256:...`). To update one, take the new digest with `docker buildx imagetools inspect <image>`. The image build also installs the updates of the Alpine packages that are newer than the base image (`apk upgrade`), so security fixes do not wait for a new base image. With a layer cache, pass the day so that they are fetched again: `--build-arg PACKAGES_DATE=$(date -u +%F)`.
 - **GitHub Actions** are pinned to commit SHAs, with the tag in a comment. A moved tag in an action repository cannot run other code in the build. Get a SHA with `git ls-remote --tags https://github.com/<owner>/<repo> refs/tags/<tag>`.
 - **`govulncheck`** runs in the test job of `test.yml` and fails the build when a known vulnerability is reachable from the code. Run it locally with `go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...`.
 - **Dependabot** (`.github/dependabot.yml`) opens weekly pull requests for Actions, Go modules and base images against `dev`, so that an update is tried as a canary build before it reaches `main`. Review them like any change; the tests and `govulncheck` run on them. Security updates that GitHub opens for a known vulnerability always target `main`.
+- **Licences:** the image build copies the licence and notice files of the Go standard library and of every module in the binary to `/licenses/modules` and lists the modules with their versions in `/licenses/modules.txt`, next to `LICENSE` and `NOTICE`. A module without a licence file stops the build. Check the licence of a new dependency before adding it, and keep the list of licences in `NOTICE` in step with it.
 
 ## Notes
 

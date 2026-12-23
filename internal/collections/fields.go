@@ -690,6 +690,30 @@ func (s Schema) KeyOf(data map[string]any) (key string, ok bool, err error) {
 	return strings.Join(parts, keySep), true, nil
 }
 
+// KeyFor returns the normalized key that a record written with these values would have: the values of the
+// key fields are read with their type, as a write reads them. A tool that keeps a collection up to date
+// uses it to know which stored records its source still has.
+func (s Schema) KeyFor(values map[string]any) (string, error) {
+	if len(s.Key) == 0 {
+		return "", invalid("this collection has no key")
+	}
+	patch := map[string]any{}
+	for _, k := range s.Key {
+		if v, ok := values[k]; ok {
+			patch[k] = v
+		}
+	}
+	data := map[string]any{}
+	if refused, _ := s.applyPatch(data, map[string]ExtraValue{}, patch, patchOpts{}); len(refused) > 0 {
+		return "", invalid("%s", joinProblems(refused))
+	}
+	key, _, err := s.KeyOf(data)
+	if err != nil {
+		return "", invalid("%s", err.Error())
+	}
+	return key, nil
+}
+
 // MatchOf returns the normalized value of the compare fields, or "" when there are none or one of them
 // has no value.
 func (s Schema) MatchOf(data map[string]any) string {

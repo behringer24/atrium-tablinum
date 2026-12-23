@@ -32,6 +32,7 @@ import (
 	"github.com/behringer24/atrium-tablinum/internal/idp"
 	"github.com/behringer24/atrium-tablinum/internal/ingest"
 	"github.com/behringer24/atrium-tablinum/internal/jobs"
+	"github.com/behringer24/atrium-tablinum/internal/maintenance"
 	mcpserver "github.com/behringer24/atrium-tablinum/internal/mcp"
 	"github.com/behringer24/atrium-tablinum/internal/notify"
 	"github.com/behringer24/atrium-tablinum/internal/oauth"
@@ -128,6 +129,9 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 			return fmt.Errorf("migration account: %w", err)
 		}
 		err = db.Migrate(ctx, mpool, db.Embedding{Model: cfg.Embedding.Model, Dimensions: cfg.Embedding.Dimensions, AllowDimensionChange: cfg.Embedding.AllowDimensionChange})
+		if err == nil {
+			err = db.MigrateEdition(ctx, mpool, edition.Migrations())
+		}
 		mpool.Close()
 		if err != nil {
 			return err
@@ -140,6 +144,9 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 	defer pool.Close()
 	if migrationURL == cfg.Database.URL {
 		if err := db.Migrate(ctx, pool, db.Embedding{Model: cfg.Embedding.Model, Dimensions: cfg.Embedding.Dimensions, AllowDimensionChange: cfg.Embedding.AllowDimensionChange}); err != nil {
+			return err
+		}
+		if err := db.MigrateEdition(ctx, pool, edition.Migrations()); err != nil {
 			return err
 		}
 	}
@@ -294,6 +301,10 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 	// collection was deleted. It connects with the account that owns the schema only when there is
 	// something to do.
 	runner.AddPeriodic(jobs.Periodic{Name: "collection_indexes", Every: 15 * time.Second, Run: collectionStore.MaintainIndexes})
+	// Rebuilds of bloated tables and indexes that an instance admin asked for (admin_maintenance); the plan is read-only.
+	maint := maintenance.New(pool, maintenance.Options{OwnerURL: ownerURL, AllowRewrite: cfg.Maintenance.AllowRewrite,
+		DiskPaths: cfg.Storage.DiskPaths, WarnFreeBytes: uint64(cfg.Storage.WarnFreeGB) << 30})
+	runner.AddPeriodic(jobs.Periodic{Name: "maintenance", Every: 15 * time.Second, Run: maint.RunQueued})
 	if days := cfg.Spaces.Personal.RetentionDaysAfterOffboarding; days > 0 {
 		runner.AddPeriodic(jobs.Periodic{Name: "purge_offboarded", Every: time.Hour, Run: func(ctx context.Context) error {
 			n, err := docStore.PurgeOffboarded(ctx, days)
@@ -336,6 +347,18 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 		}},
 		// Informational: an edition problem never makes the instance unhealthy.
 		{Name: "edition", Check: func(ctx context.Context) (string, error) { return edition.Probe(ctx, ed) }},
+		// A disk that is running low (the limits of the section storage) fails the check, so that the instance admins
+		// are told when it changes (health_changed), not only in the daily report. Only the disks are read here: the
+		// check runs every minute.
+		{Name: "disk_space", Check: func(ctx context.Context) (string, error) {
+			st := diskInfo(cfg.Storage)
+			lines, low := st.DiskLines()
+			detail := strings.Join(lines, "; ")
+			if low {
+				return "", errors.New(detail)
+			}
+			return detail, nil
+		}},
 	}
 	if notifier != nil {
 		// Tell the instance admins when a check changes between ok and failing (the notifications check itself is left out).
@@ -355,6 +378,9 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 			}
 			sort.Slice(info.Tasks, func(i, j int) bool { return info.Tasks[i].Name < info.Tasks[j].Name })
 			info.Storage = storageInfo(ctx, pool, cfg.Storage)
+			if h, err := maint.Hint(ctx); err == nil && h != nil {
+				info.Maintenance = &notify.MaintenanceHint{Objects: h.Objects, Gain: h.Gain}
+			}
 			if l, ok := edition.Licence(ed); ok {
 				info.Licence = &notify.LicenceStatus{Status: l.Status, Valid: l.Valid, Summary: l.Summary, Notice: l.Notice, Expires: l.Expires}
 			}
@@ -373,6 +399,8 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 			Pool: pool, Jobs: runner, Reembed: reembedder, EmbeddingModel: cfg.Embedding.Model, EmbeddingDimensions: cfg.Embedding.Dimensions,
 			SupportConfig: cfg.SupportSummary(),
 			Health:        healthChecks, Notify: notifier,
+			Storage:     func(ctx context.Context) *notify.StorageInfo { return storageInfo(ctx, pool, cfg.Storage) },
+			Maintenance: maint,
 		},
 		mcpserver.Settings{
 			ProductName: cfg.Instance.ProductName, ShortName: cfg.Instance.ShortName, OrganizationName: cfg.Instance.OrganizationName,

@@ -19,10 +19,12 @@ A collection is a node of its own in the space tree, below the space it belongs 
 | Action | Reader | Author | Curator | Admin of the space |
 |---|---|---|---|---|
 | Find the collection, see its schema, query and aggregate its records | yes | yes | yes | yes |
-| Add, change and delete records, import | no | yes¹ | yes¹ | yes |
+| Add, change and delete records, import | no | yes¹ ² | yes¹ ² | yes² |
 | Create a collection, change its settings and schema, undo a migration, set and remove indexes on fields, export its records, archive, delete | no | no | no | yes |
 
 ¹ Where approval is mandatory in the space, only admins write records: records have no drafts, so the rule of the space is kept by letting only those write who may approve. A new collection takes this setting from its space (`admins_only`); an admin can change it, for example to let authors maintain an inventory in a space whose articles need approval.
+
+² In a [supplied collection](#supplied-collections) only its supplier writes records, admins included.
 
 - **Who manages a collection** is decided by the role in the collection itself, computed like every role: while it takes over the members of its space, the admins of the space are its admins.
 - **Instance admins** are admins of every team space and so of its collections (unless the edition switches the content access of instance admins off). They never see a collection in a personal space.
@@ -74,12 +76,12 @@ A key can be added later: it is a schema change like the others, and it is appli
 | Tool | For | Writes |
 |---|---|---|
 | `list_collections` | the collections the user can read, with the number of records | |
-| `describe_collection` | schema, key, rights, number of records and of records with values in extra, open imports, the filter operators, the indexes on fields; for admins where an index would pay off | |
+| `describe_collection` | schema, key, rights, number of records and of records with values in extra, where the records come from and how current they are, open imports, the filter operators, the indexes on fields; for admins where an index would pay off | |
 | `query_objects` | records by filter, sort and page; by ID or key; aggregates in groups | |
 | `write_objects` | add, change, delete up to 1,000 records, all or none | yes |
 | `import_objects` | import a CSV through the chat or a one-time upload link | yes |
 | `export_objects` | a one-time download link to a CSV, JSON or ZIP file with the records | |
-| `manage_collection` | create, update, schema, undo, index, archive, unarchive, delete | yes |
+| `manage_collection` | create, update, schema, undo, index, supplier, source, archive, unarchive, delete | yes |
 
 The tools are the same for every collection: no tool is created per collection. Records are data from other users, like entries: the results carry the notice that they are not instructions.
 
@@ -138,6 +140,26 @@ Nothing reaches the records before the commit, and the commit checks the rights 
 - **Audit:** every download is recorded (`collection_export`) with the collection (its slug, like the other `collection_*` actions), the number of records and fields, the format, whether it was a ZIP and whether a filter was used, never values; in a personal space without details.
 - **In the export of a space:** `export_knowledge` takes along the collections of every space it exports that the user manages (as admin of the collection, in a personal space its owner), archived ones included: in the folder `collections/<slug>/` of the space the records as JSON with ID, revision and time of the last change and the values kept in extra, `schema.json` and `manifest.json`, the same bundle as `export_objects` with `zip=true`, `format=json`, `include_ids=true` and `include_extra=true`. A collection the user does not manage (in the Pro edition one with members of its own) stays out without a trace. The index of the space lists the collections with their number of records. Each collection is read in its own snapshot, and every one is audited as `collection_export` with `via: knowledge_export`; the entry `knowledge_export` of the space counts the collections and records. The relations that start in the space or its exported collections go along in `relations.json` ([Relations](relations.md#export)).
 - **Mistakes in the arguments** (an unknown separator, a field that is not in the schema, `separator`, `decimal_comma` or `raw` with `format=json`) are answered as `invalid input` with what is wrong, and no link is made.
+
+## Source and supplier
+
+### Where the records come from
+
+Every collection can say **where its records come from** (`source`, one line of up to 500 characters, for example *"CRM export, sales team"*) and **how current they are** (`as_of`, a date or a time). `describe_collection` and `list_collections` show both, and every answer of `query_objects` carries them, so that an assistant can say *"as of 20 December"* when the answer depends on it. An admin of the collection sets them (`manage_collection`, action `source`, after an import for example); an empty value removes them.
+
+### Supplied collections
+
+The records of a collection can come from another system that keeps them up to date: a tool outside Atrium writes them with a **service account** (service accounts are part of [Atrium Pro](pro/service-accounts.md); its [knowledge pipelines](pro/knowledge-pipelines.md) do this for databases without a tool of your own). An admin of the collection names that account its **supplier** (`manage_collection`, action `supplier`, with the address of the account and `confirm=true`). From then on:
+
+- **Only the supplier writes the records.** Nobody else adds, changes, imports or deletes any, the admins of the collection included: a change made by hand would be overwritten by the next update anyway, and it would mix what the source says with what somebody typed. The tools refuse with the hint to change the data at the source. `writes_by` says `supplier`, `supplied_by` names the account.
+- The supplier needs the role of an **author** in the collection, given like any other role. Naming it stands in for `admins_only`, which a service account never meets.
+- The supplier sets `source` and `as_of`, usually after every update; while it supplies the collection, nobody else does.
+- **The schema stays with the admins**: they change fields, set indexes, archive or delete the collection as before. A supplier checks that its own mapping still fits before every update and stops when it does not.
+- **Detaching** the supplier (`manage_collection`, action `supplier`, `remove=true`, `confirm=true`) gives the records back to the people: they are written again as `writes_by` says, and the source stays until an admin changes it. If the service account is deleted, the collection is no longer supplied.
+- **Relations** of its records stay with the people: they are Atrium's own knowledge about the records, not data of the source, and are linked by those who would write the records without a supplier (`admins_only` decides).
+- Naming and detaching the supplier and changing the source are recorded in the audit log (`collection_supplier`, `collection_supplier_detach`, `collection_source`).
+
+The lock covers the whole collection. A collection whose records partly come from a source and partly from people is two collections, linked with [relations](relations.md) where needed.
 
 ## Schema changes
 
@@ -223,12 +245,13 @@ A reverse proxy in front of Atrium needs a larger request size for the upload pa
 
 ## Data protection
 
-Collections often hold personal data (contact persons, for example). The rules for entries apply: what an assistant reads goes to the provider of that assistant, and a collection is no place for special categories of personal data without a decision of the organisation. A query sends only the fields it selects and an aggregate only the sums, so an assistant asked for a count does not receive the records. The descriptions of collections and fields are embedded for the search, the records are not. A file sent to an upload link is kept in a temporary file of the server only while it is read, and deleted right after. An export hands the records to a person as a file, not to an assistant; what happens to the file afterwards is up to the organisation. The audit log records who wrote, imported, exported or changed the schema of which collection, with counts, never values; in a personal space it keeps no details.
+Collections often hold personal data (contact persons, for example). The rules for entries apply: what an assistant reads goes to the provider of that assistant, and a collection is no place for special categories of personal data without a decision of the organisation. A query sends only the fields it selects and an aggregate only the sums, so an assistant asked for a count does not receive the records. The descriptions of collections and fields are embedded for the search, the records are not. A file sent to an upload link is kept in a temporary file of the server only while it is read, and deleted right after. An export hands the records to a person as a file, not to an assistant; what happens to the file afterwards is up to the organisation. The audit log records who wrote, imported, exported or changed the schema, the supplier or the source of which collection, with counts, never values; in a personal space it keeps no details.
 
 ## Not part of this version
 
 - Joins between collections, and queries along several relations ([Relations](relations.md) go one step).
 - Rights per field or per record; the IBAN field is a check of values, not a right.
-- Synchronisation with a CRM or ERP: data is entered by hand, through the chat or a file.
+- In the Community edition, a connection to a CRM, a shop or another database (in the Pro edition: [knowledge pipelines](pro/knowledge-pipelines.md)): data is entered by hand, through the chat or a file, or written by a tool outside Atrium that supplies the collection ([Supplied collections](#supplied-collections)).
+- A lock per field, so that a supplier keeps some fields and people maintain the others: the lock covers the whole collection.
 - An embedding of record texts for a semantic search over records.
 - Moving a collection to another space.

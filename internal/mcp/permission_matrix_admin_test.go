@@ -9,6 +9,8 @@ import (
 
 	"github.com/behringer24/atrium-tablinum/internal/allowlist"
 	"github.com/behringer24/atrium-tablinum/internal/authz"
+	"github.com/behringer24/atrium-tablinum/internal/dbtest"
+	"github.com/behringer24/atrium-tablinum/internal/maintenance"
 	"github.com/behringer24/atrium-tablinum/internal/reembed"
 	"github.com/behringer24/atrium-tablinum/internal/spaces"
 	"github.com/behringer24/atrium-tablinum/internal/users"
@@ -25,6 +27,7 @@ import (
 func adminServices(m *matrix) {
 	m.e.srv.Allowlist = allowlist.New(m.e.srv.Pool)
 	m.e.srv.Reembed = reembed.New(m.e.srv.Pool, fakeEmbedder{})
+	m.e.srv.Maintenance = maintenance.New(m.e.srv.Pool, maintenance.Options{OwnerURL: dbtest.OwnerURL(m.e.srv.Pool)})
 	m.e.srv.RevokeTokens = func(context.Context, uuid.UUID) (int64, error) { return 0, nil }
 	m.e.srv.RevokeAllTokens = func(context.Context) (int64, error) { return 0, nil }
 }
@@ -135,6 +138,7 @@ func adminOps(m *matrix) []mxOp {
 		op("read the health", "admin_health", fixed(nil)),
 		op("read the support bundle", "admin_support_bundle", fixed(nil)),
 		op("read the re-embedding status", "admin_reembed", fixed(map[string]any{"action": "status"})),
+		op("read the maintenance plan", "admin_maintenance", fixed(map[string]any{"action": "plan"})),
 	}
 }
 

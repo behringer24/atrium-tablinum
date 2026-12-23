@@ -986,16 +986,16 @@ func TestAdminInstanceNames(t *testing.T) {
 	}
 
 	// The change applies to the next connection: instructions and tool descriptions.
-	e.mustCall(t, boss, "admin_instance", map[string]any{"action": "set", "short_name": "Atrium Firma", "organization_name": "Affilicon", "confirm": true})
+	e.mustCall(t, boss, "admin_instance", map[string]any{"action": "set", "short_name": "Atrium Firma", "organization_name": "Example GmbH", "confirm": true})
 	if n := queryCount(t, e, `SELECT count(*) FROM audit_log WHERE action = 'admin_instance_set'
 		AND details->>'previous_short_name' = 'Atrium' AND details->>'short_name' = 'Atrium Firma'`); n != 1 {
 		t.Errorf("audit log: %d", n)
 	}
 	in := e.session(t, "anna@x.de").InitializeResult().Instructions
-	if !strings.Contains(in, "(short: Atrium Firma) of Affilicon") || !strings.Contains(in, "\"Atrium Firma\"") {
+	if !strings.Contains(in, "(short: Atrium Firma) of Example GmbH") || !strings.Contains(in, "\"Atrium Firma\"") {
 		t.Errorf("instructions after the change: %q", in)
 	}
-	if d := e.srv.description("store_knowledge"); !strings.Contains(d, "Save this in Atrium Firma") || !strings.Contains(d, "Affilicon") {
+	if d := e.srv.description("store_knowledge"); !strings.Contains(d, "Save this in Atrium Firma") || !strings.Contains(d, "Example GmbH") {
 		t.Errorf("tool description after the change: %q", d)
 	}
 
@@ -1003,7 +1003,7 @@ func TestAdminInstanceNames(t *testing.T) {
 	if err := e.srv.InitIdentity(e.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if short, org := e.srv.names(); short != "Atrium Firma" || org != "Affilicon" {
+	if short, org := e.srv.names(); short != "Atrium Firma" || org != "Example GmbH" {
 		t.Errorf("names after restart: %q / %q", short, org)
 	}
 }

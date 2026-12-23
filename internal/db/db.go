@@ -85,6 +85,41 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, emb Embedding) error {
 	return recordEmbedding(ctx, pool, emb)
 }
 
+// editionVersionTable records the migrations of the edition, apart from the core's goose_db_version.
+const editionVersionTable = "edition_goose_db_version"
+
+// MigrateEdition applies the migrations an edition brings (internal/edition, RegisterMigrations) after the
+// core's: in their own sequence, recorded in their own table, so that the numbers of the two never meet.
+// Like the core's, they run with the account that owns the schema; their tables get the server's rights
+// through the default privileges of that account (scripts/db-roles.sql). Nothing happens without them.
+func MigrateEdition(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS) error {
+	if fsys == nil {
+		return nil
+	}
+	sqlDB := stdlib.OpenDBFromPool(pool)
+	defer sqlDB.Close()
+	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, fsys,
+		goose.WithTableName(editionVersionTable), goose.WithDisableGlobalRegistry(true))
+	if err != nil {
+		return fmt.Errorf("preparing the edition's migrations: %w", err)
+	}
+	results, err := provider.Up(ctx)
+	if err != nil {
+		return fmt.Errorf("running the edition's migrations: %w", err)
+	}
+	for _, r := range results {
+		slog.Info("Edition migration applied", "version", r.Source.Version, "duration", r.Duration)
+	}
+	// The migration bookkeeping is not the server's business, as with the core's (migration 00013).
+	_, err = pool.Exec(ctx, `DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'atrium_app') AND current_user <> 'atrium_app' THEN
+        REVOKE ALL ON `+editionVersionTable+` FROM atrium_app;
+    END IF;
+END $$`)
+	return err
+}
+
 // checkDimension compares the configured dimension with the one stored in meta. A different one
 // fails, unless the configuration allows the change; then it reports that the vector column has to
 // be rebuilt. On a fresh database (no meta table or no entry) it passes.
