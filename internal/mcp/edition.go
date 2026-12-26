@@ -11,6 +11,9 @@ import (
 // Extension hooks. They are filled from init() by an edition that adds to this package; by default
 // they stay empty and nothing changes.
 var (
+	// editionStart run once when the server starts, before it answers the first request (for example to record
+	// something of the configuration in the database for a program beside the server).
+	editionStart []func(s *Server)
 	// editionTools add tools to a server. They are called once for each group of tools that a session's role
 	// opens (tierUser, tierCurator, tierSpaceAdmin, tierInstanceAdmin, and tierService for a service
 	// account) and register only the tools of that

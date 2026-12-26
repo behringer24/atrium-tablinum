@@ -96,7 +96,7 @@ func (s *Service) recipientsOf(ctx context.Context, ev RoutedEvent) ([]uuid.UUID
 			return nil, nil // the account is gone: nobody to tell
 		}
 		cands = []users.User{u}
-	case HealthChanged:
+	case HealthChanged, TaskFailed:
 		for _, u := range ev.people.all {
 			if u.InstanceAdmin {
 				cands = append(cands, u)

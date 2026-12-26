@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -252,6 +253,43 @@ func (w *writer) finish(ctx context.Context, action string, details map[string]a
 
 const objectColumns = `id, data, extra, key, match, revision`
 
+// stored reads and locks the records with these ids and keys. The keys are looked up one by one (LATERAL with LIMIT),
+// in a fixed order: while a large run fills a collection in one transaction, PostgreSQL has no statistics about its
+// records, and would rather read all of them for every batch.
+func (w *writer) stored(ctx context.Context, ids []uuid.UUID, keys []string) (map[uuid.UUID]*stored, map[string]*stored, error) {
+	byID, byKey := map[uuid.UUID]*stored{}, map[string]*stored{}
+	if len(ids) > 0 {
+		rows, err := w.tx.Query(ctx, `SELECT `+objectColumns+` FROM collection_objects WHERE collection_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE`, w.c.ID, ids)
+		if err != nil {
+			return nil, nil, err
+		}
+		if byID, byKey, err = scanStored(rows); err != nil {
+			return nil, nil, err
+		}
+	}
+	if len(keys) == 0 {
+		return byID, byKey, nil
+	}
+	keys = slices.Clone(keys)
+	slices.Sort(keys)
+	rows, err := w.tx.Query(ctx, `SELECT o.* FROM unnest($2::text[]) k CROSS JOIN LATERAL
+  (SELECT `+objectColumns+` FROM collection_objects WHERE collection_id = $1 AND key = k LIMIT 1 FOR UPDATE) o`, w.c.ID, slices.Compact(keys))
+	if err != nil {
+		return nil, nil, err
+	}
+	_, more, err := scanStored(rows)
+	if err != nil {
+		return nil, nil, err
+	}
+	for key, st := range more {
+		if known, ok := byID[st.ID]; ok {
+			st = known // one record found both ways stays one
+		}
+		byID[st.ID], byKey[key] = st, st
+	}
+	return byID, byKey, nil
+}
+
 func scanStored(rows pgx.Rows) (map[uuid.UUID]*stored, map[string]*stored, error) {
 	byID, byKey := map[uuid.UUID]*stored{}, map[string]*stored{}
 	defer rows.Close()
@@ -305,12 +343,7 @@ func (w *writer) chunk(ctx context.Context, items []Item, base int) error {
 			cd.problems = append(cd.problems, Problem{"", "a record of a collection without a key is deleted by its id"})
 		}
 	}
-	rows, err := w.tx.Query(ctx, `SELECT `+objectColumns+` FROM collection_objects
-WHERE collection_id = $1 AND (id = ANY($2::uuid[]) OR key = ANY($3::text[])) FOR UPDATE`, w.c.ID, nonNil(ids), nonNilStr(keys))
-	if err != nil {
-		return err
-	}
-	byID, byKey, err := scanStored(rows)
+	byID, byKey, err := w.stored(ctx, ids, keys)
 	if err != nil {
 		return err
 	}
@@ -331,8 +364,11 @@ WHERE collection_id = $1 AND (id = ANY($2::uuid[]) OR key = ANY($3::text[])) FOR
 	if len(changedKeys) > 0 || len(matches) > 0 {
 		taken := map[string]string{}
 		dupOf := map[string][]string{}
-		rows, err := w.tx.Query(ctx, `SELECT id, key, match FROM collection_objects
-WHERE collection_id = $1 AND (key = ANY($2::text[]) OR match = ANY($3::text[]))`, w.c.ID, nonNilStr(changedKeys), nonNilStr(matches))
+		// value by value, for the same reason as in stored
+		rows, err := w.tx.Query(ctx, `SELECT o.id, o.key, o.match FROM unnest($2::text[]) k CROSS JOIN LATERAL
+  (SELECT id, key, match FROM collection_objects WHERE collection_id = $1 AND key = k OFFSET 0) o
+UNION SELECT o.id, o.key, o.match FROM unnest($3::text[]) m CROSS JOIN LATERAL
+  (SELECT id, key, match FROM collection_objects WHERE collection_id = $1 AND match = m OFFSET 0) o`, w.c.ID, nonNilStr(changedKeys), nonNilStr(matches))
 		if err != nil {
 			return err
 		}

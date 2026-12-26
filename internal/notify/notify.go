@@ -40,6 +40,11 @@ const (
 	// InstanceAdminChanged: the instance admin right was granted or revoked. Told are the person and the
 	// other instance admins. Detail is "granted" or "revoked".
 	InstanceAdminChanged Kind = "instance_admin_changed"
+	// TaskFailed: a task that runs in the background failed or was held, or works again after that. Told are the
+	// instance admins. Detail is "<task> failed", "<task> held" or "<task> ok", with ": <reason>" after the first
+	// two if there is one; the reason never holds content. It is offered where the edition has such tasks
+	// (Options.BackgroundTasks).
+	TaskFailed Kind = "task_failed"
 )
 
 // KindInfo describes an event for the admin tool.
@@ -48,7 +53,7 @@ type KindInfo struct {
 	Description string `json:"description"`
 }
 
-// Kinds are all events, in the order they are listed.
+// Kinds are the events of every edition, in the order they are listed (see Service.Kinds).
 var Kinds = []KindInfo{
 	{DraftWaiting, "A draft of an entry or skill waits for review. Told: the curators and admins of the space."},
 	{DraftApproved, "A draft was approved. Told: its author."},
@@ -60,8 +65,22 @@ var Kinds = []KindInfo{
 	{InstanceAdminChanged, "The instance admin right was granted or revoked. Told: the person and the other instance admins."},
 }
 
-// ValidKind reports whether k is an event.
+var taskKind = KindInfo{TaskFailed, "A task in the background failed or was held, or works again. Told: the instance admins."}
+
+// Kinds are the events that can happen in this instance: one that only an edition brings is left out elsewhere, so
+// that nobody waits for a notice that never comes.
+func (s *Service) Kinds() []KindInfo {
+	if s == nil || s.opt.BackgroundTasks == nil || !s.opt.BackgroundTasks() {
+		return Kinds
+	}
+	return append(append([]KindInfo{}, Kinds...), taskKind)
+}
+
+// ValidKind reports whether k is an event of any edition.
 func ValidKind(k string) bool {
+	if k == string(TaskFailed) {
+		return true
+	}
 	for _, i := range Kinds {
 		if string(i.Kind) == k {
 			return true
@@ -140,6 +159,8 @@ type Options struct {
 	// PersonalChoices says whether the edition lets people choose what they are told; if so, a mail ends with the
 	// line how to do it. Asked for every mail.
 	PersonalChoices func() bool
+	// BackgroundTasks says whether the edition has tasks in the background that report TaskFailed.
+	BackgroundTasks func() bool
 }
 
 // Service routes and delivers notices.
@@ -220,10 +241,20 @@ func (s *Service) Emit(ctx context.Context, db Execer, ev Event) error {
 	if !s.Enabled() {
 		return nil
 	}
-	_, err := db.Exec(ctx, `INSERT INTO notification_events (kind, space_id, subject_id, subject_kind, actor_id, recipient_id, detail)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		string(ev.Kind), ev.SpaceID, ev.SubjectID, ev.SubjectKind, ev.ActorID, ev.RecipientID, ev.Detail)
+	_, err := db.Exec(ctx, insertEvent, string(ev.Kind), ev.SpaceID, ev.SubjectID, ev.SubjectKind, ev.ActorID, ev.RecipientID, ev.Detail)
 	return err
+}
+
+const insertEvent = `INSERT INTO notification_events (kind, space_id, subject_id, subject_kind, actor_id, recipient_id, detail)
+	SELECT $1::text, $2::uuid, $3::uuid, $4::text, $5::uuid, $6::uuid, $7::text`
+
+// EmitWanted is Emit for a process beside the server, which does not know the connections of config.yaml: it leaves
+// the event for the server to route if an instance admin switched a connection on for it, and says whether it did.
+func EmitWanted(ctx context.Context, db Execer, ev Event) (bool, error) {
+	tag, err := db.Exec(ctx, insertEvent+` WHERE EXISTS (SELECT 1 FROM notification_settings s
+		JOIN notification_routes r ON r.connection = s.connection WHERE s.enabled AND r.event = $1)`,
+		string(ev.Kind), ev.SpaceID, ev.SubjectID, ev.SubjectKind, ev.ActorID, ev.RecipientID, ev.Detail)
+	return err == nil && tag.RowsAffected() > 0, err
 }
 
 // Connections returns the connections in use and the names of those left out.

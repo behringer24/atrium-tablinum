@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -118,14 +116,10 @@ func (s *Store) SetSource(ctx context.Context, a docs.Actor, id uuid.UUID, p Sou
 		return Collection{}, invalid("the collection is archived; restore it first")
 	}
 	source, asOf := c.Source, c.AsOf
-	if p.Source != nil {
-		source = strings.TrimSpace(*p.Source)
-		if utf8.RuneCountInString(source) > MaxSourceLength {
-			return Collection{}, invalid("the source has at most %d characters", MaxSourceLength)
-		}
-		if strings.ContainsAny(source, "\r\n") {
-			return Collection{}, invalid("the source is one line")
-		}
+	if v, err := cleanSource(p.Source); err != nil {
+		return Collection{}, err
+	} else if v != nil {
+		source = *v
 	}
 	if p.ClearAsOf {
 		asOf = nil

@@ -179,6 +179,9 @@ func New(d Deps, set Settings) *Server {
 // Handler returns the HTTP handler for the /mcp endpoint, protected by bearer-token
 // authentication via verifier.
 func (s *Server) Handler(verifier auth.TokenVerifier, resourceMetadataURL string) http.Handler {
+	for _, start := range editionStart {
+		start(s)
+	}
 	h := mcp.NewStreamableHTTPHandler(s.serverFor, &mcp.StreamableHTTPOptions{
 		// Atrium keeps no state between requests: every tool call re-checks the caller, and
 		// nothing is pushed to clients. Stateless mode accepts clients of the older protocol

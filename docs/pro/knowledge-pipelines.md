@@ -10,6 +10,7 @@ This guide is for the **instance admins** of an organisation that runs the **Pro
 - [Connections](#connections)
 - [Your first pipeline](#your-first-pipeline)
 - [Full runs and delta runs](#full-runs-and-delta-runs)
+- [All or nothing](#all-or-nothing)
 - [What happens to records the source no longer has](#what-happens-to-records-the-source-no-longer-has)
 - [Day to day](#day-to-day)
 - [Changing a pipeline](#changing-a-pipeline)
@@ -224,6 +225,17 @@ A delta run needs a column with the **time of the last change** (the watermark, 
 
 **Schedules:** `every 15m` (at least 5 minutes), `hourly`, `daily 03:00 Europe/Berlin`. Without a schedule a pipeline runs only on request.
 
+## All or nothing
+
+A run first reads everything from the source and then changes the collection **in one step**. Whoever asks a question meanwhile gets the records from before the run; a moment later all of the new ones. A run that fails, is stopped, is held or loses its worker changes nothing at all, and `as_of` stays where it was.
+
+**Very large runs** are the exception. Above 500,000 rows a run is written in batches of 1000: readers can then see a mixture while it is going on, and a run that breaks off leaves what it wrote. The next run puts that right. The person who runs the server can lower the limit in `etl-config.yaml`, for a small host:
+
+```yaml
+publish:
+  max_rows: 200000     # default 500000, at most 1000000
+```
+
 ## What happens to records the source no longer has
 
 You decide it per version (`delete_policy`). It takes effect in full runs only.
@@ -234,22 +246,24 @@ You decide it per version (`delete_policy`). It takes effect in full runs only.
 | `mark` | A yes/no field of your choice is set to *no*, and back to *yes* when the record returns |
 | `delete` | They are deleted |
 
-**Protection against a broken source.** If the source returns no rows, or if more than 10 % of the records would go (`max_delete_percent`), nothing is deleted or marked. The run ends as **`held`**. What was read is written all the same.
+**Protection against a broken source.** If the source returns no rows, or if more than 10 % of the records would go (`max_delete_percent`), the run ends as **`held`** and changes nothing: nothing is deleted or marked, and new and changed rows are not written either. (Above the limit for [very large runs](#all-or-nothing) they are.)
 
-Look at the source first: is the table empty, was a filter changed, are rows really gone? If it is right, say *"Allow the deletion for Orders."* (`allow_delete`, after your confirmation) and run it again. The permission is for the next full run that ends well and is then used up, whether or not there was something to delete.
+Look at the source first: is the table empty, was a filter changed, are rows really gone? If it is right, say *"Allow the deletion for Orders."* (`allow_delete`, after your confirmation) and run it again; that run then writes everything. The permission is for the next full run that ends well and is then used up, whether or not there was something to delete.
 
 **`keep` and rankings.** If the key is a position ("place 1 to 20") and the source returns fewer rows one day, the old places stay with `keep`. Use `delete` there.
 
 ## Day to day
 
-**Look after your pipelines regularly.** Atrium does **not** send a notice when a run fails or is held. *"Is there a problem with a pipeline?"* (`admin_pipelines`, action `list`) shows it: the field `problem` says that a connection is missing, that the worker gives no sign of life, or that the last run failed or was held. Readers see it by the date: every answer from the collection names `as_of`, and a failed or held run leaves that date where it was.
+**Let Atrium tell you.** If [notifications](../user/05-instance-admin.md#notifications) are switched on, choose the event `task_failed` for a connection: *"Send a notice to the instance admins when a background task fails."* (`admin_notifications`) You get one notice when a pipeline begins to fail or is held, with its name and the reason, and one when it works again, not one for every repeated run.
+
+**Without notifications, look regularly.** *"Is there a problem with a pipeline?"* (`admin_pipelines`, action `list`) shows it: the field `problem` says that a connection is missing, that the worker gives no sign of life, or that the last run failed or was held. Readers see it by the date: every answer from the collection names `as_of`, and a failed or held run leaves that date where it was.
 
 | You want to | Say |
 |---|---|
 | see the state and the next runs | *"Show the pipeline Orders."* (`get`) |
 | see the last runs | *"Show the last runs of Orders."* (`runs`) |
 | run it now | *"Update Orders now."* (`run`, `full` or `delta`) |
-| stop a run | *"Stop the run of Orders."* (`stop`). What was written stays |
+| stop a run | *"Stop the run of Orders."* (`stop`). The records stay as they were |
 | interrupt it, for maintenance of the source | *"Pause Orders."* (`pause`), later *"Resume Orders."* (`resume`) |
 
 A run that failed does no harm: the next one starts again and changes only what differs.
@@ -270,7 +284,7 @@ In this order:
 
 1. *"Delete the pipeline Orders."* (`delete`, after your confirmation) The records stay and are written by people again; the service account is locked. The short name of the pipeline cannot be used again.
 2. Delete the collection if its data must go too. Backups contain it until they expire.
-3. Remove the connection from `etl-config.yaml` and its password from `.env` and the Compose file, then run `docker compose up -d atrium-etl` and `docker compose restart atrium-etl`. The connection leaves the list when the worker starts. If it was the last one, remove the service: a worker without connections does not start.
+3. Remove the connection from `etl-config.yaml` and its password from `.env` and the Compose file, then run `docker compose up -d atrium-etl` and `docker compose restart atrium-etl`. The connection leaves the list when the worker starts. If it was the last one, you can remove the service.
 4. Delete the account or the API key in the source.
 
 If you remove the connection first, its pipelines say so in `problem`, waiting runs fail after two minutes, and you can still delete them.
@@ -311,6 +325,7 @@ Pipelines that are running keep running, and the data stays. You can still list,
 | Times are off by one or two hours | `timezone` of the connection; with Metabase also `ignore_offsets` |
 | MySQL does not know the time zone | Load the time zone tables of the MySQL server (`mysql_tzinfo_to_sql`), or use `UTC` if the source stores UTC |
 | A table is not permitted | Add it to `tables` and restart the worker. The account in the source needs the right as well |
+| The worker says that the name `atrium` is reserved | Rename the connection in `etl-config.yaml`; its pipelines have to be made again under the new name |
 | The run ended as `held` | See [the protection against a broken source](#what-happens-to-records-the-source-no-longer-has) |
 | Rows are refused | *"Show the report of the last run."* Usually a value does not fit the type of the field |
 | A changed row does not arrive | The change did not move the time column. Start a full run |
@@ -327,7 +342,7 @@ Pipelines that are running keep running, and the data stays. You can still list,
 
 **Does a pipeline count against the user limit?** No. The limit counts people.
 
-**Will I be told when a run fails?** Not yet. Look at the list of the pipelines regularly.
+**Will I be told when a run fails?** Yes, if notifications are switched on and `task_failed` is chosen for a connection ([Day to day](#day-to-day)). Otherwise look at the list of the pipelines regularly.
 
 **What happens during an outage of the source?** The run fails, the records stay as they were, and the next scheduled run tries again.
 

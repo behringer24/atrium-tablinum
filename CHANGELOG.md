@@ -4,6 +4,22 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+### Upgrade notes
+- **Database migration 00032** adds the column `changes` to `collection_counts` and `collection_count_changes`, and changes the trigger function that keeps the counts of a collection. No record is rewritten. The down migration takes both back.
+- **Knowledge pipelines (Pro):** start the server and the worker `atrium-etl` in the same version, as at every update. The name `atrium` is now reserved: a connection of that name in `etl-config.yaml` has to be renamed before the worker starts.
+
+### Added
+- **Notice of a failed background task (`task_failed`):** the notifications know one more event, "a background task failed or was held", told to the instance admins once when it begins and once when the task works again. It is offered only where the running edition has tasks that report it; the Community edition has none, so `admin_notifications` does not list it there. See [Notifications](docs/user/05-instance-admin.md#notifications).
+- **Change count of a collection:** Atrium counts how often the records of a collection have changed (every write, import, schema change, undo and deletion; not a write that changes nothing). Two equal counts mean the same records.
+
+### Changed
+- **A run of a knowledge pipeline is published as a whole (Pro):** readers see the records before the run or after it, never a state in between. A run that fails, is stopped or is `held` now leaves the collection exactly as it was; until now the rows it had read by then were written. Runs of more than 500,000 rows (`publish.max_rows` of the worker) are written in batches as before. Audited as `publish_objects`. See [Knowledge pipelines](docs/pro/knowledge-pipelines.md#all-or-nothing).
+- **Notice when a pipeline fails or is held (Pro):** with notifications switched on and `task_failed` chosen for a connection, instance admins no longer have to look for it.
+- **Faster large writes into a collection:** records are looked up by their key one by one. A large run that fills a new collection in one transaction took several times as long before, because PostgreSQL had no statistics about the new records yet.
+
+### Security
+- **Stricter query check of the knowledge pipelines (Pro):** the check of a query, which only instance admins can write, refuses more. Recommended for instances with PostgreSQL connections. The read-only transaction and the rights of the account in the source guard the source in any case.
+
 ## [0.11.0] - 2026-12-23
 
 Collections kept up to date from other systems: a collection says where its records come from and how current they are, a service account can supply it, and the knowledge pipelines of the Pro edition fill it from a database. Instance admins see the room Atrium takes at any time and can give back what a big deletion left behind.
