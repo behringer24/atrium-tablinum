@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -126,7 +127,7 @@ func (s *Service) SetSetting(ctx context.Context, name string, p Patch, by uuid.
 		after.Events = []Kind{}
 		for _, e := range *p.Events {
 			e = strings.ToLower(strings.TrimSpace(e))
-			if !ValidKind(e) {
+			if !s.offers(e) {
 				return before, after, fmt.Errorf("unknown event %q", e)
 			}
 			if !seen[Kind(e)] {
@@ -181,6 +182,11 @@ func (s *Service) SetSetting(ctx context.Context, name string, p Patch, by uuid.
 		}
 	}
 	return before, after, tx.Commit(ctx)
+}
+
+// offers says whether an event can be chosen in this instance.
+func (s *Service) offers(k string) bool {
+	return slices.ContainsFunc(s.Kinds(), func(i KindInfo) bool { return string(i.Kind) == k })
 }
 
 // nextDigest is the next time of day (UTC) after now.

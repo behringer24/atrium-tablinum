@@ -103,6 +103,10 @@ func TestWebhookSlackAndSigned(t *testing.T) {
 		t.Errorf("slack: %v %v sig=%q", err, slack, got.sig)
 	}
 
+	if got := slackEscape.Replace("in the space <!channel> & <https://x.example|here>"); got != "in the space &lt;!channel&gt; &amp; &lt;https://x.example|here&gt;" {
+		t.Errorf("markup in a Slack notice: %s", got)
+	}
+
 	c := Connection{Name: "auto", Type: "webhook", URL: srv.URL + "/hook", Secret: "0123456789abcdef"}
 	if err := s.sendWebhook(context.Background(), c, delivery{id: id, kind: DraftWaiting, count: 1, detail: "d"}, false); err != nil {
 		t.Fatal(err)

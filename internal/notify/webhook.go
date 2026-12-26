@@ -68,6 +68,10 @@ type webhookBody struct {
 	Message   string `json:"message"`
 }
 
+// slackEscape keeps a name a person chose from being read as markup: <!channel> would call everybody in the channel,
+// <https://...|text> would hide the target of a link.
+var slackEscape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
 // sendWebhook posts one delivery. spaceNames says whether the message may name the space.
 func (s *Service) sendWebhook(ctx context.Context, c Connection, d delivery, spaceNames bool) error {
 	space := ""
@@ -78,7 +82,7 @@ func (s *Service) sendWebhook(ctx context.Context, c Connection, d delivery, spa
 	var body []byte
 	var err error
 	if c.Type == "slack" {
-		body, err = json.Marshal(map[string]string{"text": text})
+		body, err = json.Marshal(map[string]string{"text": slackEscape.Replace(text)})
 	} else {
 		body, err = json.Marshal(webhookBody{ID: d.id.String(), Type: string(d.kind), CreatedAt: s.now().UTC().Format(time.RFC3339),
 			Instance: s.instance(), Space: space, Count: d.count, Detail: d.detail, Message: text})
