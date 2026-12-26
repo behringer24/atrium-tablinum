@@ -6,7 +6,7 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ### Upgrade notes
 - **Database migration 00032** adds the column `changes` to `collection_counts` and `collection_count_changes`, and changes the trigger function that keeps the counts of a collection. No record is rewritten. The down migration takes both back.
-- **Knowledge pipelines (Pro):** start the server and the worker `atrium-etl` in the same version, as at every update. The name `atrium` is now reserved: a connection of that name in `etl-config.yaml` has to be renamed before the worker starts.
+- **Knowledge pipelines (Pro):** start the server and the worker `atrium-etl` in the same version, as at every update. The name `atrium` is now reserved: a connection of that name in `etl-config.yaml` has to be renamed before the worker starts. The check of the queries is stricter: a pipeline whose approved query it no longer accepts stops with the reason and writes nothing; propose a new version with the query changed as the message says.
 
 ### Added
 - **Notice of a failed background task (`task_failed`):** the notifications know one more event, "a background task failed or was held", told to the instance admins once when it begins and once when the task works again. It is offered only where the running edition has tasks that report it; the Community edition has none, so `admin_notifications` does not list it there. See [Notifications](docs/user/05-instance-admin.md#notifications).
@@ -18,7 +18,8 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 - **Faster large writes into a collection:** records are looked up by their key one by one. A large run that fills a new collection in one transaction took several times as long before, because PostgreSQL had no statistics about the new records yet.
 
 ### Security
-- **Stricter query check of the knowledge pipelines (Pro):** the check of a query, which only instance admins can write, refuses more. Recommended for instances with PostgreSQL connections. The read-only transaction and the rights of the account in the source guard the source in any case.
+- **Stricter query check of the knowledge pipelines (Pro):** the check of a query, which only instance admins can write, refuses more. Recommended for every instance with pipelines, whatever the kind of the source. The read-only transaction and the rights of the account in the source guard the source in any case; see [Security and data protection](docs/pro/knowledge-pipelines.md#security-and-data-protection) for the rights to give.
+- **Names in Slack notices:** the name of a space or of the instance is shown as it is and never read as Slack markup.
 
 ## [0.11.0] - 2026-12-23
 

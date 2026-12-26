@@ -202,7 +202,14 @@ LIMIT {{limit}}
 
 Large tables are read page by page. `{{after}}` and `{{limit}}` are filled in by the worker; the column the pages follow (here `id`) must be unique and rising. A date and time goes into a date field with the conversion `date`.
 
-The query is checked at once and again by the worker. Permitted is one reading query on the tables of the list, with named columns: no `SELECT *`, no blocked column, nothing that writes.
+The query is checked at once and again by the worker. Permitted is one reading query on the tables of the list, with named columns: no `SELECT *`, no blocked column, nothing that writes. A few rules of writing follow from that; the message says which one a query breaks:
+
+- A number stands apart from the next word (`1.5 AS factor`), and a name that starts with a digit is quoted.
+- In PostgreSQL a table or its alias never stands alone as a value: name the columns (`o.total`, not `o`), and write a column that is named like its table with the table in front (`o.customer`).
+- In PostgreSQL the alias of a table has no list of column names (`orders o`, not `orders o(a, b)`).
+- Only the usual functions for numbers, texts, dates, lists and JSON may be called, not those your own database defines. If you miss one, tell us; until then a view in the source can do the work.
+- Tables are joined with `ON` or `USING`, not with `NATURAL JOIN`.
+- A subquery has one pair of parentheses: `(SELECT ...)`. `{{after}}`, `{{limit}}` and `{{since}}` have a space, a comma, a comparison or a parenthesis on both sides.
 
 **4. Preview.** *"Show the preview of Orders."* (`preview`) Up to 20 rows, as they would be written, and what would be refused. Compare some of them with the source.
 
@@ -293,7 +300,7 @@ If you remove the connection first, its pipelines say so in `problem`, waiting r
 
 - **The passwords are only with the worker**, never in the database of Atrium or in a chat.
 - **Only instance admins** design, approve and start pipelines. The assistant can propose a version, but nothing takes effect without your confirmation.
-- **The worker only reads the source**: in read-only transactions, with time limits, and only the tables of the list. With Metabase the query check is what guards this. An account that can only read is the second lock; do not leave it out.
+- **The worker only reads the source**: in read-only transactions, with time limits, and only the tables of the list. With Metabase the query check is what guards this. An account that can only read is the second lock; do not leave it out. For blocked columns the source can help too: grant the account only the columns you need (`GRANT SELECT (id, total) ON ...`, in MySQL, MariaDB and PostgreSQL). If the source has functions of its own that read other tables, the account should have no right to run them.
 - **Everybody who may read the collection sees all of its data.** Choose the space accordingly, and bring in only the columns that are needed. Put columns such as bank details or tax numbers under `blocked_columns`. If the source holds personal data, clear the purpose and the deletion with your data protection officer; for that data `delete` usually fits better than `keep`.
 - **Previews and looks at the data pass through your chat**, and so through the provider of your assistant. Atrium keeps the rows for one hour (a preview for 24 hours). The records of a normal run do not pass through a chat.
 
