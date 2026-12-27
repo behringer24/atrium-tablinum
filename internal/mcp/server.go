@@ -295,6 +295,10 @@ type call struct {
 	Actor docs.Actor
 }
 
+// actionReader is an input of a tool that changes things with some of its actions only: a call that just reads counts
+// against the limit of reads, so that looking at the state again and again does not use up the writes.
+type actionReader interface{ readsOnly() bool }
+
 // addTool registers a tool behind the central wrapper: authenticate, compute roles,
 // rate-limit writes, run, translate errors into messages the model can act on.
 func addTool[In, Out any](s *Server, ms *mcp.Server, name, title string, min tier, write bool, fn func(context.Context, *call, In) (Out, error), opts ...toolOpt) {
@@ -329,6 +333,10 @@ func addTool[In, Out any](s *Server, ms *mcp.Server, name, title string, min tie
 			if !s.allowed(ctx, min, docs.Actor{User: u, Roles: roles}) {
 				s.denied(ctx, u, client, name, "no permission for this tool")
 				return nil, zero, errNoPermission
+			}
+			write := write
+			if r, ok := any(in).(actionReader); ok && r.readsOnly() {
+				write = false
 			}
 			writes := s.limiter
 			if u.IsService() {

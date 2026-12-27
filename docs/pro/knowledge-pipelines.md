@@ -1,6 +1,6 @@
 # Atrium Pro: knowledge pipelines
 
-This guide is for the **instance admins** of an organisation that runs the **Pro** edition, and for the people who run the server. A knowledge pipeline keeps a [collection](../collections.md) up to date from a database of another system: orders from the shop, partners from the CRM, articles from the website. Assistants then answer from current data with the exactness of collections, and every answer says where the data comes from and how current it is. The feature is called `pipelines` in the licence ([Atrium Pro](pro-edition.md#the-licence)).
+This guide is for the **instance admins** and **space admins** of an organisation that runs the **Pro** edition, and for the people who run the server. A knowledge pipeline keeps a [collection](../collections.md) up to date from a database of another system: orders from the shop, partners from the CRM, articles from the website. Assistants then answer from current data with the exactness of collections, and every answer says where the data comes from and how current it is. The feature is called `pipelines` in the licence ([Atrium Pro](pro-edition.md#the-licence)).
 
 ## Contents
 
@@ -8,6 +8,7 @@ This guide is for the **instance admins** of an organisation that runs the **Pro
 - [Before you start](#before-you-start)
 - [Setting up the worker](#setting-up-the-worker)
 - [Connections](#connections)
+- [Who may do what](#who-may-do-what)
 - [Your first pipeline](#your-first-pipeline)
 - [Full runs and delta runs](#full-runs-and-delta-runs)
 - [All or nothing](#all-or-nothing)
@@ -26,9 +27,10 @@ This guide is for the **instance admins** of an organisation that runs the **Pro
 Next to the Atrium server runs a second, small program: the **worker** `atrium-etl`. Only the worker knows the address and the password of the other system. The server never talks to it.
 
 1. The person who runs the server gives the worker a **connection**: which database, which account, which tables.
-2. An instance admin designs a **pipeline** in the chat with an assistant: which query reads the data, and which column fills which field of the collection.
-3. The worker checks the query, a **preview** shows up to 20 rows, and the instance admin **approves** the version.
-4. From then on the worker runs the approved query, on a schedule or on request, and writes the records.
+2. An instance admin **releases** the connection to the spaces that need it, with the tables they may read.
+3. An admin of the collection designs a **pipeline** in the chat with an assistant: which query reads the data, and which column fills which field of the collection.
+4. The worker checks the query, a **preview** shows up to 20 rows, and the admin **approves** the version.
+5. From then on the worker runs the approved query, on a schedule or on request, and writes the records.
 
 | Term | Meaning |
 |---|---|
@@ -180,11 +182,36 @@ Create the API key in a group of its own that may run native queries on this dat
 
 Compare the first preview with the source, above all **times** and **amounts**: Metabase can shift times to its report time zone and round decimal numbers. Set `ignore_offsets` for the one, and let the query return the amount as text for the other (`CAST(total AS CHAR)`).
 
+## Who may do what
+
+The instance admin decides which space may use which data. The people who know the data build the pipelines.
+
+| | Admin of the collection | Instance admin |
+|---|---|---|
+| test a connection, read its tables | no | yes |
+| release a connection to a space, take the release back | no | yes |
+| look at the data (`tables`, `query`) | the released tables | all tables of the connection |
+| create a pipeline | yes, on a released connection | if they may manage the collection |
+| propose, preview, approve | yes, on the released tables | yes |
+| run, pause, resume, stop, allow a held deletion, delete | yes | yes, for every pipeline |
+
+"Admin of the collection" is the admin of its space or, for a [collection with members of its own](pro-edition.md#collections-with-members-of-their-own), its admin. They see only the pipelines of their collections and only the connections released to their spaces.
+
+**Releasing a connection.** *"Release the table orders of shop to the space Sales."* (`admin_pipeline_connections`, action `grant`, after your confirmation)
+
+- **A release is a decision about data.** Everybody who is admin of the space or of one of its collections, now or later, can read every row and every column of the released tables, except the `blocked_columns`, and bring the data into their collections. To release less, create a view in the source and release that.
+- It names the tables, always. Releasing again replaces the list; `list` shows all releases.
+- It holds for this space, not for spaces below it. Personal spaces get none.
+
+**Taking it back.** *"Take the release of shop to Sales back."* (`revoke`) Atrium first tells you which pipelines depend on it. They fail at their next run with the reason, and their collections stay as they are. A version that an instance admin approved needs no release and goes on: pause its pipeline if it should stop.
+
+**When instance admins do not read all spaces** ([content separated from operations](pro-edition.md#separating-content-from-operations)), they still see and operate every pipeline and may propose, preview and approve versions: they hold the connection and can look at its data anyway. Only to create a pipeline they have to add themselves to the space first, because that takes the writing away from the people there. All of this is in the audit log. The rows of a preview an instance admin asked for are not shown to the admins of the space, because it may read tables that are not released to them.
+
 ## Your first pipeline
 
 You need a collection with a **key**, for example the order number: the key decides whether a row creates a record or updates one. Create it first ([Collections](../collections.md)). In a collection that is filled already, the pipeline takes over the writing.
 
-You must be able to manage the collection. If content is [separated from operations](pro-edition.md#separating-content-from-operations) in your organisation, become a member of the space first.
+You must be admin of the collection, and unless you are an instance admin the connection must be released to its space ([Who may do what](#who-may-do-what)).
 
 **1. Look at the data.** *"Show me ten orders from shop with number, status and total."* (`query`) Your assistant writes a query; the worker checks it and only reads. This way you find out what a status means and whether a time is local, before anything is written.
 
@@ -261,7 +288,7 @@ Look at the source first: is the table empty, was a filter changed, are rows rea
 
 ## Day to day
 
-**Let Atrium tell you.** If [notifications](../user/05-instance-admin.md#notifications) are switched on, choose the event `task_failed` for a connection: *"Send a notice to the instance admins when a background task fails."* (`admin_notifications`) You get one notice when a pipeline begins to fail or is held, with its name and the reason, and one when it works again, not one for every repeated run.
+**Let Atrium tell you.** If [notifications](../user/05-instance-admin.md#notifications) are switched on, choose the event `task_failed` for a connection: *"Send a notice to the instance admins when a background task fails."* (`admin_notifications`) By mail it reaches the instance admins and the admins of the collection. You get one notice when a pipeline begins to fail or is held, with its name and the reason, and one when it works again, not one for every repeated run.
 
 **Without notifications, look regularly.** *"Is there a problem with a pipeline?"* (`admin_pipelines`, action `list`) shows it: the field `problem` says that a connection is missing, that the worker gives no sign of life, or that the last run failed or was held. Readers see it by the date: every answer from the collection names `as_of`, and a failed or held run leaves that date where it was.
 
@@ -277,7 +304,7 @@ A run that failed does no harm: the next one starts again and changes only what 
 
 **Refused rows.** By default a run stops at the first row that does not fit the collection. With `on_error: skip` it writes the others and reports the refused ones. With `lenient` values that do not fit a field are kept beside the fields (`extra`) instead of refusing the row.
 
-All steps and all runs are in the audit log (`pipeline_…`).
+All steps, previews included, and all runs are in the audit log (`pipeline_…`). Looking at pipelines and connections (`list`, `get`, `runs`, `tables`, `result`) counts against the limit of reads per minute, everything else against the limit of writes.
 
 ## Changing a pipeline
 
@@ -289,7 +316,7 @@ All steps and all runs are in the audit log (`pipeline_…`).
 
 In this order:
 
-1. *"Delete the pipeline Orders."* (`delete`, after your confirmation) The records stay and are written by people again; the service account is locked. The short name of the pipeline cannot be used again.
+1. *"Delete the pipeline Orders."* (`delete`, after your confirmation) The records stay and are written by people again, and the collection names the deleted pipeline as their source until an admin of the collection changes that; the service account is locked. This works also for an instance admin who may not read the collection. An archived collection has to be restored first. The short name of the pipeline cannot be used again.
 2. Delete the collection if its data must go too. Backups contain it until they expire.
 3. Remove the connection from `etl-config.yaml` and its password from `.env` and the Compose file, then run `docker compose up -d atrium-etl` and `docker compose restart atrium-etl`. The connection leaves the list when the worker starts. If it was the last one, you can remove the service.
 4. Delete the account or the API key in the source.
@@ -299,7 +326,7 @@ If you remove the connection first, its pipelines say so in `problem`, waiting r
 ## Security and data protection
 
 - **The passwords are only with the worker**, never in the database of Atrium or in a chat.
-- **Only instance admins** design, approve and start pipelines. The assistant can propose a version, but nothing takes effect without your confirmation.
+- **Instance admins decide which data a space may use**, by releasing named tables. On these the admins of the collections design, approve and start pipelines; the worker checks the release before every run ([Who may do what](#who-may-do-what)). The assistant can propose a version, but nothing takes effect without your confirmation.
 - **The worker only reads the source**: in read-only transactions, with time limits, and only the tables of the list. With Metabase the query check is what guards this. An account that can only read is the second lock; do not leave it out. For blocked columns the source can help too: grant the account only the columns you need (`GRANT SELECT (id, total) ON ...`, in MySQL, MariaDB and PostgreSQL). If the source has functions of its own that read other tables, the account should have no right to run them.
 - **Everybody who may read the collection sees all of its data.** Choose the space accordingly, and bring in only the columns that are needed. Put columns such as bank details or tax numbers under `blocked_columns`. If the source holds personal data, clear the purpose and the deletion with your data protection officer; for that data `delete` usually fits better than `keep`.
 - **Previews and looks at the data pass through your chat**, and so through the provider of your assistant. Atrium keeps the rows for one hour (a preview for 24 hours). The records of a normal run do not pass through a chat.
@@ -315,7 +342,7 @@ If you remove the connection first, its pipelines say so in `problem`, waiting r
 
 ## When the licence ends
 
-Pipelines that are running keep running, and the data stays. You can still list, run, pause, stop and delete them and allow a held deletion. What needs the feature is what is new: creating, proposing, previewing, approving and resuming, and testing and reading connections.
+Pipelines that are running keep running, and the data stays. You can still list, run, pause, stop and delete them and allow a held deletion. What needs the feature is what is new: creating, proposing, previewing, approving and resuming, testing and reading connections, and releasing one to a space. A release can still be taken back.
 
 ## Troubleshooting
 
@@ -343,7 +370,7 @@ Pipelines that are running keep running, and the data stays. You can still list,
 
 **Do I have to know SQL?** No, your assistant writes the queries. You should know the data well enough to judge the preview, or have somebody beside you who does.
 
-**Can a space admin set up a pipeline?** No, only an instance admin. Space admins still manage the fields and the members of the collection.
+**Can a space admin set up a pipeline?** Yes, for the collections they manage, once an instance admin has released a connection to the space ([Who may do what](#who-may-do-what)).
 
 **Can I correct a record by hand?** Not while the pipeline supplies the collection: the next run would overwrite it. Correct it in the source. Your own remarks belong in a second collection, linked with [relations](../relations.md).
 

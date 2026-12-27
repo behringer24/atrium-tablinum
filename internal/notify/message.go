@@ -245,7 +245,7 @@ func lookOf(k Kind, space string) look {
 	case HealthChanged:
 		return look{"System health", "#c62828", "By", "You are told because you are an instance admin.", "Show me the system health."}
 	case TaskFailed:
-		return look{"Background task", "#c62828", "By", "You are told because you are an instance admin.", "What is wrong with the background tasks?"}
+		return look{"Background task", "#c62828", "By", "You are told because you are an instance admin, or an admin of the collection the task keeps up to date.", "What is wrong with the background tasks?"}
 	case DailyReport:
 		return look{"Daily report", "#34607f", "", "", ""}
 	case MemberChanged:
