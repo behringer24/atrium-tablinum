@@ -41,7 +41,8 @@ const (
 	// other instance admins. Detail is "granted" or "revoked".
 	InstanceAdminChanged Kind = "instance_admin_changed"
 	// TaskFailed: a task that runs in the background failed or was held, or works again after that. Told are the
-	// instance admins. Detail is "<task> failed", "<task> held" or "<task> ok", with ": <reason>" after the first
+	// instance admins, and the admins of the space or collection the task works for (SpaceID), if it names one. Detail
+	// is "<task> failed", "<task> held" or "<task> ok", with ": <reason>" after the first
 	// two if there is one; the reason never holds content. It is offered where the edition has such tasks
 	// (Options.BackgroundTasks).
 	TaskFailed Kind = "task_failed"
@@ -65,7 +66,7 @@ var Kinds = []KindInfo{
 	{InstanceAdminChanged, "The instance admin right was granted or revoked. Told: the person and the other instance admins."},
 }
 
-var taskKind = KindInfo{TaskFailed, "A task in the background failed or was held, or works again. Told: the instance admins."}
+var taskKind = KindInfo{TaskFailed, "A task in the background failed or was held, or works again. Told: the instance admins, and the admins of the collection the task keeps up to date."}
 
 // Kinds are the events that can happen in this instance: one that only an edition brings is left out elsewhere, so
 // that nobody waits for a notice that never comes.

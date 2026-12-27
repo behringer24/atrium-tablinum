@@ -134,7 +134,7 @@ Tools that work on their own (a script, a CI job that keeps a repository's Markd
 
 ### Knowledge pipelines (Pro)
 
-A pipeline keeps a collection up to date from a database of another system (MySQL, MariaDB, PostgreSQL, or one behind Metabase). The person who runs the server sets up a second program, the worker, with the connections; you design, preview and approve the pipelines in the chat (`admin_pipeline_connections`, `admin_pipelines`). Look at the list of the pipelines regularly: a failed or held run sends no notice. Everything about it is in [Knowledge pipelines](../pro/knowledge-pipelines.md).
+A pipeline keeps a collection up to date from a database of another system (MySQL, MariaDB, PostgreSQL, or one behind Metabase). The person who runs the server sets up a second program, the worker, with the connections; you release a connection to the spaces that need it, with named tables (`admin_pipeline_connections`, action `grant`), and the admins of the collections there design, preview and approve their pipelines in the chat (`admin_pipelines`). You can do that too, and you see and operate all pipelines. **A release is a decision about data:** the admins of the space can then read everything in the released tables but the blocked columns. Choose the event `task_failed` in the [notifications](#notifications) to be told of failed and held runs; without it look at the list of the pipelines regularly. Everything about it is in [Knowledge pipelines](../pro/knowledge-pipelines.md).
 
 ### Groups
 
@@ -348,7 +348,7 @@ Notifications tell people that something waits for them, or that their rights ch
 | `item_received`: somebody sent an entry or skill to a personal space | the owner of that space |
 | `review_due`: the review date of an entry has come (once for each date) | its responsible person, or the curators and admins of the space when nobody is named or they have left |
 | `health_changed`: a check of `admin_health` changed between ok and failing | the instance admins |
-| `task_failed`: a background task failed or was held, or works again; the notice names the task and the reason, no data. Only listed where your edition has such tasks (with Pro the [knowledge pipelines](../pro/knowledge-pipelines.md#day-to-day)) | the instance admins |
+| `task_failed`: a background task failed or was held, or works again; the notice names the task and the reason, no data. Only listed where your edition has such tasks (with Pro the [knowledge pipelines](../pro/knowledge-pipelines.md#day-to-day)) | the instance admins, and the admins of the collection the task keeps up to date |
 | `member_changed`: a person was added to a team space, their role in it changed or they were removed | that person only |
 | `instance_admin_changed`: the instance admin right was granted or revoked | the person and the other instance admins |
 
@@ -538,7 +538,7 @@ Then set `database.url` to the first and `database.migration_url` to the second 
 
 ### Limits that protect the system
 
-Per user: 120 reads and 20 writes a minute. Per address: 20 client registrations, 60 login steps and 300 token requests a minute. These rates are set in `config.yaml`. The storage limits are [quotas](#quotas) and change at runtime. The limits per address rely on `trusted_proxies` being right.
+Per user: 120 reads and 20 writes a minute (a tool that changes something counts as a write, except for the actions of the pipeline tools of the Pro edition that only show something). Per address: 20 client registrations, 60 login steps and 300 token requests a minute. These rates are set in `config.yaml`. The storage limits are [quotas](#quotas) and change at runtime. The limits per address rely on `trusted_proxies` being right.
 
 ### Embedding and search
 

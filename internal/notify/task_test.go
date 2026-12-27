@@ -2,12 +2,15 @@ package notify_test
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
+	"github.com/behringer24/atrium-tablinum/internal/authz"
 	"github.com/behringer24/atrium-tablinum/internal/notify"
+	"github.com/behringer24/atrium-tablinum/internal/spaces"
 )
 
 // A failed task in the background is told to the instance admins, where the edition has such tasks.
@@ -57,6 +60,39 @@ func TestTaskFailedIsToldToInstanceAdmins(t *testing.T) {
 		if len(f.hooks) != 1 || !strings.Contains(strings.ToLower(toText(f.hooks[0])), strings.ToLower(want)) {
 			t.Fatalf("%s: web hook %v", detail, f.hooks)
 		}
+	}
+}
+
+// A task that names the space it works for is told to the admins of that space too, not to its other members.
+func TestTaskFailedIsToldToTheAdminsOfItsSpace(t *testing.T) {
+	f := newFlow(t)
+	f.actor("boss@x.de")
+	team := func(slug string) spaces.Space {
+		sp, err := f.spaces.CreateTeam(f.ctx, spaces.CreateParams{Slug: slug, Name: slug})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sp
+	}
+	sp := team("sales")
+	f.member(sp, f.actor("lead@x.de"), authz.Admin)
+	f.member(sp, f.actor("cora@x.de"), authz.Curator)
+	f.member(team("hr"), f.actor("mia@x.de"), authz.Admin)
+	f.mu.Lock()
+	f.tasks = true
+	f.mu.Unlock()
+	f.choose("mail", true, "", "task_failed")
+	if told, err := notify.EmitWanted(f.ctx, f.pool, notify.Event{Kind: notify.TaskFailed, SpaceID: &sp.ID, SubjectKind: "task", Detail: "orders failed"}); err != nil || !told {
+		t.Fatal(told, err)
+	}
+	f.run()
+	var to []string
+	for _, m := range f.mails {
+		to = append(to, m.to)
+	}
+	slices.Sort(to)
+	if !slices.Equal(to, []string{"boss@x.de", "lead@x.de"}) {
+		t.Fatalf("told: %v", to)
 	}
 }
 

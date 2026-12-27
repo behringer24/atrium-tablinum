@@ -17,7 +17,7 @@ You do not operate Atrium through a screen of its own. You talk to your AI assis
 | [4. Space admins](04-space-admin.md) | People who manage one space | Members, roles and groups, access reviews, unblocking, deleting, creating collections, changing their fields and making their queries fast with indexes |
 | [5. Instance admins](05-instance-admin.md) | The people who run the Atrium instance | Spaces, users, offboarding, login rules, context, quotas, collection settings, audit, health, security and operations |
 | [Atrium Pro](../pro/pro-edition.md) | Instance admins (and space admins) of an organisation with a Pro licence | Install and renew the licence, updates with a licence, the user limit, guided offboarding, separating content from operations |
-| [Knowledge pipelines](../pro/knowledge-pipelines.md) | Instance admins of an organisation with a Pro licence, and the person who runs the server | Keep a collection up to date from a database of another system: the worker, connections, the first pipeline, runs, troubleshooting |
+| [Knowledge pipelines](../pro/knowledge-pipelines.md) | Instance admins and space admins of an organisation with a Pro licence, and the person who runs the server | Keep a collection up to date from a database of another system: the worker, connections, the first pipeline, runs, troubleshooting |
 
 The installation guide is for whoever sets the server up; the other guides are for the people who use it. Each role guide builds on the one before it: a curator is also an author and a reader, a space admin is also a curator, and so on. Read the guides in order if you are new to a role. Every guide ends with a short FAQ.
 

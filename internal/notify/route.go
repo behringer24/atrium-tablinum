@@ -100,6 +100,18 @@ func (s *Service) recipientsOf(ctx context.Context, ev RoutedEvent) ([]uuid.UUID
 		for _, u := range ev.people.all {
 			if u.InstanceAdmin {
 				cands = append(cands, u)
+				continue
+			}
+			if ev.Event.Kind != TaskFailed || ev.Event.SpaceID == nil || !u.Active || u.IsService() {
+				continue
+			}
+			// The task keeps a space or collection up to date: its admins can do something about it.
+			roles, err := ev.people.rolesOf(ctx, s, u)
+			if err != nil {
+				return nil, err
+			}
+			if roles.Can(*ev.Event.SpaceID, authz.Admin) {
+				cands = append(cands, u)
 			}
 		}
 	case InstanceAdminChanged:

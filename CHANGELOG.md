@@ -9,15 +9,23 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 - **Knowledge pipelines (Pro):** start the server and the worker `atrium-etl` in the same version, as at every update. The name `atrium` is now reserved: a connection of that name in `etl-config.yaml` has to be renamed before the worker starts. The check of the queries is stricter: a pipeline whose approved query it no longer accepts stops with the reason and writes nothing; propose a new version with the query changed as the message says.
 
 ### Added
-- **Notice of a failed background task (`task_failed`):** the notifications know one more event, "a background task failed or was held", told to the instance admins once when it begins and once when the task works again. It is offered only where the running edition has tasks that report it; the Community edition has none, so `admin_notifications` does not list it there. See [Notifications](docs/user/05-instance-admin.md#notifications).
+- **Space admins set up knowledge pipelines (Pro):** an instance admin releases a connection to a space, with named tables (`admin_pipeline_connections`, actions `grant` and `revoke`), and the admins of the collections there design, preview, approve and operate their own pipelines on them. Until now only instance admins could. The worker checks the release before every run. Existing pipelines go on without a release. See [Who may do what](docs/pro/knowledge-pipelines.md#who-may-do-what).
+- **Notice of a failed background task (`task_failed`):** the notifications know one more event, "a background task failed or was held", told to the instance admins and the admins of the collection the task keeps up to date, once when it begins and once when the task works again. It is offered only where the running edition has tasks that report it; the Community edition has none, so `admin_notifications` does not list it there. See [Notifications](docs/user/05-instance-admin.md#notifications).
 - **Change count of a collection:** Atrium counts how often the records of a collection have changed (every write, import, schema change, undo and deletion; not a write that changes nothing). Two equal counts mean the same records.
 
 ### Changed
 - **A run of a knowledge pipeline is published as a whole (Pro):** readers see the records before the run or after it, never a state in between. A run that fails, is stopped or is `held` now leaves the collection exactly as it was; until now the rows it had read by then were written. Runs of more than 500,000 rows (`publish.max_rows` of the worker) are written in batches as before. Audited as `publish_objects`. See [Knowledge pipelines](docs/pro/knowledge-pipelines.md#all-or-nothing).
-- **Notice when a pipeline fails or is held (Pro):** with notifications switched on and `task_failed` chosen for a connection, instance admins no longer have to look for it.
+- **Notice when a pipeline fails or is held (Pro):** with notifications switched on and `task_failed` chosen for a connection, instance admins and the admins of the collection no longer have to look for it.
 - **Faster large writes into a collection:** records are looked up by their key one by one. A large run that fills a new collection in one transaction took several times as long before, because PostgreSQL had no statistics about the new records yet.
 
+- **Looking at pipelines no longer uses up the writes (Pro):** the actions of `admin_pipelines` and `admin_pipeline_connections` that only show something count against the limit of reads per minute.
+
+### Fixed
+- **Deleting a pipeline without access to its collection (Pro):** when instance admins do not read all team spaces (`admin_content_access`), the collection stayed locked: its supplier was the disabled account of the deleted pipeline, and nobody could write until an admin of the collection detached it. Now the records go back to the people. A collection left behind like this is freed with `manage_collection`, action `supplier`, `remove=true`.
+- **Source of a collection after its pipeline is deleted (Pro):** it now says that the pipeline is deleted, instead of naming it as if it still kept the records up to date.
+
 ### Security
+- **Previews of pipelines are audited (Pro):** a preview shows rows of the source and is now recorded as `pipeline_preview`.
 - **Stricter query check of the knowledge pipelines (Pro):** the check of a query, which only instance admins can write, refuses more. Recommended for every instance with pipelines, whatever the kind of the source. The read-only transaction and the rights of the account in the source guard the source in any case; see [Security and data protection](docs/pro/knowledge-pipelines.md#security-and-data-protection) for the rights to give.
 - **Names in Slack notices:** the name of a space or of the instance is shown as it is and never read as Slack markup.
 
