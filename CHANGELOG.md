@@ -18,9 +18,12 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 - **Notice when a pipeline fails or is held (Pro):** with notifications switched on and `task_failed` chosen for a connection, instance admins and the admins of the collection no longer have to look for it.
 - **Faster large writes into a collection:** records are looked up by their key one by one. A large run that fills a new collection in one transaction took several times as long before, because PostgreSQL had no statistics about the new records yet.
 
+- **Changing a release says what it replaces (Pro):** before `grant` replaces the tables a space already has, the question names them.
 - **Looking at pipelines no longer uses up the writes (Pro):** the actions of `admin_pipelines` and `admin_pipeline_connections` that only show something count against the limit of reads per minute.
 
 ### Fixed
+- **Audit log of a space:** `admin_audit_log` filtered by a space left out everything done to its collections. It now shows these actions too, under the name of the collection.
+- **Pipelines in the audit log (Pro):** what people do with a pipeline (create, propose, approve, pause, delete and so on) was recorded without a space, so the log of the space did not show it. It is now filed under the collection, as the runs are. Older entries stay as they are.
 - **Deleting a pipeline without access to its collection (Pro):** when instance admins do not read all team spaces (`admin_content_access`), the collection stayed locked: its supplier was the disabled account of the deleted pipeline, and nobody could write until an admin of the collection detached it. Now the records go back to the people. A collection left behind like this is freed with `manage_collection`, action `supplier`, `remove=true`.
 - **Source of a collection after its pipeline is deleted (Pro):** it now says that the pipeline is deleted, instead of naming it as if it still kept the records up to date.
 

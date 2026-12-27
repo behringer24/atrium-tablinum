@@ -118,8 +118,8 @@ func Insert(ctx context.Context, ex Execer, ev Event) error {
 // Filter narrows a Query. Zero values mean "any".
 type Filter struct {
 	UserEmail  string
-	Action     string // exact, or a prefix when it ends in "*" (e.g. "admin_*")
-	SpaceID    *uuid.UUID
+	Action     string     // exact, or a prefix when it ends in "*" (e.g. "admin_*")
+	SpaceID    *uuid.UUID // with the events of the collections in the space
 	DocumentID *uuid.UUID
 	// Skill keeps events about the skill with this name (details.skill); Client the events of
 	// one client label (claude, chatgpt, claude-code, mcp-skills, api ...). Events in personal
@@ -171,7 +171,7 @@ LEFT JOIN spaces sp ON sp.id = a.space_id
 WHERE ($1 = '' OR u.email = $1)
   AND ($2 = '' OR a.action = $2)
   AND ($3 = '' OR starts_with(a.action, $3))
-  AND ($4::uuid IS NULL OR a.space_id = $4)
+  AND ($4::uuid IS NULL OR a.space_id = $4 OR (sp.type = 'collection' AND sp.parent_id = $4))
   AND ($5::uuid IS NULL OR a.document_id = $5)
   AND ($6::timestamptz IS NULL OR a.ts >= $6)
   AND ($7::timestamptz IS NULL OR a.ts < $7)

@@ -81,6 +81,47 @@ func TestQueryFiltersAndPrivacy(t *testing.T) {
 	}
 }
 
+// The log of a space has the events of its collections, under their own names; not those of a space below it or of others.
+func TestQueryOfASpaceHasItsCollections(t *testing.T) {
+	pool := dbtest.NewPool(t)
+	ctx := context.Background()
+	ss := spaces.New(pool)
+	team, err := ss.CreateTeam(ctx, spaces.CreateParams{Slug: "sales", Name: "Sales"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := ss.CreateTeam(ctx, spaces.CreateParams{Slug: "hr", Name: "HR"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := func(slug, name, kind string, parent uuid.UUID) (id uuid.UUID) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, `INSERT INTO spaces (slug, name, type, parent_id) VALUES ($1, $2, $3, $4) RETURNING id`, slug, name, kind, parent).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	orders, below := node("orders", "Orders", "collection", team.ID), node("sales-eu", "Sales EU", "team", team.ID)
+	for _, id := range []uuid.UUID{team.ID, orders, below, other.ID} {
+		if err := audit.Insert(ctx, pool, audit.Event{Action: "store", SpaceID: &id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for want, id := range map[string]uuid.UUID{"Orders, Sales": team.ID, "Orders": orders, "Sales EU": below, "HR": other.ID} {
+		es, err := audit.Query(ctx, pool, audit.Filter{SpaceID: &id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, e := range es {
+			names = append(names, e.Space)
+		}
+		if got := strings.Join(names, ", "); got != want {
+			t.Errorf("events of %s: %s", want, got)
+		}
+	}
+}
+
 // A copy of every event goes to the sink as one JSON line; personal spaces keep their details out.
 func TestSinkWritesOneLinePerEvent(t *testing.T) {
 	pool := dbtest.NewPool(t)
