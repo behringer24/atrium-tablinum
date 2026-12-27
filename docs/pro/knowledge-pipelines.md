@@ -200,7 +200,7 @@ The instance admin decides which space may use which data. The people who know t
 **Releasing a connection.** *"Release the table orders of shop to the space Sales."* (`admin_pipeline_connections`, action `grant`, after your confirmation)
 
 - **A release is a decision about data.** Everybody who is admin of the space or of one of its collections, now or later, can read every row and every column of the released tables, except the `blocked_columns`, and bring the data into their collections. To release less, create a view in the source and release that.
-- It names the tables, always. Releasing again replaces the list; `list` shows all releases.
+- It names the tables, always. Releasing again replaces the list, and Atrium says what the space has now and what it would lose before you confirm; `list` shows all releases.
 - It holds for this space, not for spaces below it. Personal spaces get none.
 
 **Taking it back.** *"Take the release of shop to Sales back."* (`revoke`) Atrium first tells you which pipelines depend on it. They fail at their next run with the reason, and their collections stay as they are. A version that an instance admin approved needs no release and goes on: pause its pipeline if it should stop.
@@ -304,7 +304,7 @@ A run that failed does no harm: the next one starts again and changes only what 
 
 **Refused rows.** By default a run stops at the first row that does not fit the collection. With `on_error: skip` it writes the others and reports the refused ones. With `lenient` values that do not fit a field are kept beside the fields (`extra`) instead of refusing the row.
 
-All steps, previews included, and all runs are in the audit log (`pipeline_…`). Looking at pipelines and connections (`list`, `get`, `runs`, `tables`, `result`) counts against the limit of reads per minute, everything else against the limit of writes.
+All steps, previews included, and all runs are in the audit log (`pipeline_…`), under the name of the collection; the log filtered by the space shows them too. Looking at pipelines and connections (`list`, `get`, `runs`, `tables`, `result`) counts against the limit of reads per minute, everything else against the limit of writes.
 
 ## Changing a pipeline
 
