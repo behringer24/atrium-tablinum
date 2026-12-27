@@ -31,6 +31,7 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 - **Previews of pipelines are audited (Pro):** a preview shows rows of the source and is now recorded as `pipeline_preview`.
 - **Stricter query check of the knowledge pipelines (Pro):** the check of a query, which only instance admins can write, refuses more. Recommended for every instance with pipelines, whatever the kind of the source. The read-only transaction and the rights of the account in the source guard the source in any case; see [Security and data protection](docs/pro/knowledge-pipelines.md#security-and-data-protection) for the rights to give.
 - **Names in Slack notices:** the name of a space or of the instance is shown as it is and never read as Slack markup.
+- **Dependencies updated:** `aws-sdk-go-v2` 1.51.2 with `config` 1.34.3 and `bedrockruntime` 1.66.3 and `smithy-go` 1.32.0, all for the Bedrock embedding backend, and the current builds of the base images `golang:1.27.5-alpine` and `alpine:3.25`. `govulncheck` reports nothing.
 
 ## [0.11.0] - 2026-12-23
 
