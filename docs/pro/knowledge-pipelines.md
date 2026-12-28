@@ -157,7 +157,7 @@ quota:
 
 ```yaml
   atrium-etl:
-    image: ghcr.io/behringer24/atrium-etl:0.11.0   # always the version of the server
+    image: ghcr.io/behringer24/atrium-etl:0.12.0   # always the version of the server
     restart: unless-stopped
     mem_limit: 256m
     read_only: true
