@@ -1,15 +1,17 @@
 # Atrium Pro: knowledge pipelines
 
-This guide is for the **instance admins** and **space admins** of an organisation that runs the **Pro** edition, and for the people who run the server. A knowledge pipeline keeps a [collection](../collections.md) up to date from a database of another system: orders from the shop, partners from the CRM, articles from the website. Assistants then answer from current data with the exactness of collections, and every answer says where the data comes from and how current it is. The feature is called `pipelines` in the licence ([Atrium Pro](pro-edition.md#the-licence)).
+This guide is for the **instance admins** and **space admins** of an organisation that runs the **Pro** edition, and for the people who run the server. A knowledge pipeline keeps a [collection](../collections.md) up to date from a database of another system: orders from the shop, partners from the CRM, articles from the website. On top of that, an [internal pipeline](#internal-pipelines-collections-computed-from-collections) computes further collections from the ones you have, for example the revenue per product and month. All of it is set up in the chat; the assistant writes the queries. Assistants then answer from current data with the exactness of collections, and every answer says where the data comes from and how current it is. The feature is called `pipelines` in the licence ([Atrium Pro](pro-edition.md#the-licence)).
 
 ## Contents
 
 - [How it works](#how-it-works)
+- [From a source to a statistic: the whole way](#from-a-source-to-a-statistic-the-whole-way)
 - [Before you start](#before-you-start)
 - [Setting up the worker](#setting-up-the-worker)
 - [Connections](#connections)
 - [Who may do what](#who-may-do-what)
 - [Your first pipeline](#your-first-pipeline)
+- [Internal pipelines: collections computed from collections](#internal-pipelines-collections-computed-from-collections)
 - [Full runs and delta runs](#full-runs-and-delta-runs)
 - [All or nothing](#all-or-nothing)
 - [What happens to records the source no longer has](#what-happens-to-records-the-source-no-longer-has)
@@ -36,12 +38,64 @@ Next to the Atrium server runs a second, small program: the **worker** `atrium-e
 |---|---|
 | Connection | A database the worker may read, with the list of permitted tables. It stands in the configuration file of the worker |
 | Pipeline | Reads from one connection into one collection |
+| Internal pipeline | Computes a collection from other collections, on the built-in connection `atrium` |
 | Version | The query, the mapping and the settings of a pipeline. It is never changed: a change is a new version that is approved again |
 | Run | One execution, full or delta |
 
 The pipeline writes as a service account of its own, `etl-<name>`, which has rights in this one collection only and has no token. It is the **supplier** of the collection: nobody else changes its records, admins included ([Supplied collections](../collections.md#supplied-collections)).
 
 **Sources:** MySQL and MariaDB, PostgreSQL, and databases that are connected to a **Metabase**, through its API. The direct connections are tested with MySQL 8.4, MariaDB 11.4 and PostgreSQL 17.
+
+## From a source to a statistic: the whole way
+
+This example goes through everything once: an instance admin connects a shop database and releases it to the space Sales, the admin of Sales brings orders and products into two collections, and on top of them builds a monthly statistic per product. The sentences in *italics* are what you say to your assistant; it writes the queries and calls the tools. Whatever changes something is shown to you first and waits for your confirmation.
+
+| Step | Who | Result |
+|---|---|---|
+| 1. Connect | the person who runs the server, with an instance admin | Atrium can read the tables `orders` and `products` of the shop |
+| 2. Release | instance admin | the admins of Sales may use these two tables |
+| 3. Orders and products | admin of Sales | two collections that follow the shop every night |
+| 4. Statistic | admin of Sales | a third collection, computed from the two |
+| 5. Use | everybody in Sales | exact answers in the chat |
+
+After step 2 the instance admin is no longer needed.
+
+**1. Connect the shop.** The person who runs the server sets up the worker once, with the connection `shop` and the tables `orders` and `products` in its list ([Setting up the worker](#setting-up-the-worker)). The instance admin checks it:
+
+- *"Test the connection shop."*
+- *"Read the tables of shop."*
+
+**2. Release it to the space.** The instance admin says:
+
+- *"Release the tables orders and products of shop to the space Sales."*
+
+Atrium says what this means before you confirm: every admin of Sales and of its collections can read these tables, except the blocked columns. Then tell the admin of Sales that the connection is there; Atrium sends no message about it.
+
+**3. Bring in orders and products.** From here on the admin of Sales works alone:
+
+- *"Which pipeline connections can we use?"* shows `shop` with the two released tables.
+- *"Show me ten rows each from orders and products."* Clear up what the columns mean before you build on them: is the total net or gross, are cancelled orders in the table?
+- *"Create a collection products in Sales with product number and category, the product number is the key."*
+- *"Create a collection orders in Sales with order number, product number, order date and total, the order number is the key."*
+- *"Create a pipeline from shop into products, every night at three, and one into orders, every night at ten past three."* Your assistant creates the two pipelines and proposes a version of each.
+- *"Show me the previews."* Compare a few rows with the shop.
+- *"Approve both and run them completely now."*
+- *"How did the runs go?"*
+
+The details of each step are in [Your first pipeline](#your-first-pipeline).
+
+**4. Build the statistic on top.** This pipeline reads no other system but the two collections, so it needs no release. You must be admin of the result and of both sources, which the admin of Sales is:
+
+- *"Create a collection product-statistic in Sales with product number, month, category, number of orders and revenue; product number and month are the key."*
+- *"Create a pipeline that computes product-statistic from orders and products: orders and revenue per product and month, whenever one of the two changes."*
+- *"Show me the preview."* Check one of its rows by hand: *"What is the total of the orders of product 4711 in November?"* must give the same number.
+- *"Approve it."* The first run starts within a minute.
+
+Here everybody who may read the statistic may also read orders and products, because all three are in Sales. If the statistic is meant for more people, for example in a space for the whole company, Atrium names those who would see the result but not the sources, and asks you separately ([Who may see the result](#who-may-see-the-result)).
+
+**5. Use it.** Everybody in Sales can now ask: *"Which five products had the highest revenue in November?"* The answer is exact, comes from the collection and says how current it is. At night the shop is read, and the statistic follows by itself, at most once every 15 minutes.
+
+**What to look after:** *"Is there a problem with a pipeline?"* shows it at any time, and [notifications](#day-to-day) tell you without asking. *"What depends on the collection orders?"* shows what is built on it before you change something.
 
 ## Before you start
 
@@ -54,11 +108,12 @@ The pipeline writes as a service account of its own, `etl-<name>`, which has rig
 -- MySQL, MariaDB
 CREATE USER 'atrium_etl'@'<address of the worker>' IDENTIFIED BY '<password>' REQUIRE SSL;
 GRANT SELECT ON shop.orders TO 'atrium_etl'@'<address of the worker>';
+GRANT SELECT ON shop.products TO 'atrium_etl'@'<address of the worker>';
 
 -- PostgreSQL
 CREATE ROLE atrium_etl LOGIN PASSWORD '<password>';
 GRANT USAGE ON SCHEMA public TO atrium_etl;
-GRANT SELECT ON public.orders TO atrium_etl;
+GRANT SELECT ON public.orders, public.products TO atrium_etl;
 ```
 
 Leave out `REQUIRE SSL` only if the database offers no TLS and is reached through a network of its own.
@@ -81,7 +136,7 @@ connections:
     user: atrium_etl
     password_env: SHOP_DB_PASSWORD
     timezone: Europe/Berlin      # the zone in which the source stores its times
-    tables: [orders, customers]  # only these tables can be read
+    tables: [orders, products, customers]  # only these tables can be read
     blocked_columns:
       customers: [iban, tax_number]
 ```
@@ -195,6 +250,8 @@ The instance admin decides which space may use which data. The people who know t
 | propose, preview, approve | yes, on the released tables | yes |
 | run, pause, resume, stop, allow a held deletion, delete | yes | yes, for every pipeline |
 
+For an [internal pipeline](#internal-pipelines-collections-computed-from-collections) no release is needed; whoever proposes, previews or approves it must be admin of the target **and** of every source, instance admins included.
+
 "Admin of the collection" is the admin of its space or, for a [collection with members of its own](pro-edition.md#collections-with-members-of-their-own), its admin. They see only the pipelines of their collections and only the connections released to their spaces.
 
 **Releasing a connection.** *"Release the table orders of shop to the space Sales."* (`admin_pipeline_connections`, action `grant`, after your confirmation)
@@ -205,7 +262,7 @@ The instance admin decides which space may use which data. The people who know t
 
 **Taking it back.** *"Take the release of shop to Sales back."* (`revoke`) Atrium first tells you which pipelines depend on it. They fail at their next run with the reason, and their collections stay as they are. A version that an instance admin approved needs no release and goes on: pause its pipeline if it should stop.
 
-**When instance admins do not read all spaces** ([content separated from operations](pro-edition.md#separating-content-from-operations)), they still see and operate every pipeline and may propose, preview and approve versions: they hold the connection and can look at its data anyway. Only to create a pipeline they have to add themselves to the space first, because that takes the writing away from the people there. All of this is in the audit log. The rows of a preview an instance admin asked for are not shown to the admins of the space, because it may read tables that are not released to them.
+**When instance admins do not read all spaces** ([content separated from operations](pro-edition.md#separating-content-from-operations)), they still see and operate every pipeline and may propose, preview and approve versions of those that read another system: they hold the connection and can look at its data anyway. Only to create a pipeline they have to add themselves to the space first, because that takes the writing away from the people there. All of this is in the audit log. The rows of a preview an instance admin asked for are not shown to the admins of the space, because it may read tables that are not released to them.
 
 ## Your first pipeline
 
@@ -244,7 +301,90 @@ The query is checked at once and again by the worker. Permitted is one reading q
 
 **6. First run.** *"Run Orders completely now."* (`run`, kind `full`) *"How did it go?"* (`runs`) shows how many records were created, changed and refused.
 
+## Internal pipelines: collections computed from collections
+
+An internal pipeline fills a collection from **other collections**: it joins, filters and sums them with one approved query and keeps the result up to date. *"Build a monthly statistic per product from products and orders."* The result is an ordinary collection that assistants query exactly. No language model takes part in a run: the numbers are computed by the database.
+
+The sources can come from another system through a pipeline, be computed themselves, or be kept by hand. An example from the beginning is in [the whole way](#from-a-source-to-a-statistic-the-whole-way).
+
+### What you need
+
+- The feature `pipelines` in the licence, and a running worker. It needs no connection for this: an `etl-config.yaml` without `connections` is enough.
+- **You manage the target collection and every source** (admin of their spaces or of the collections). A release is not needed. An instance admin in an organisation where [content is separated from operations](pro-edition.md#separating-content-from-operations) becomes an admin of these spaces first.
+- The sources are collections of team spaces. Personal collections cannot be read.
+- The target is a collection with a **key**, for example product and month.
+- PostgreSQL 16 or newer as the database of Atrium. The Compose file of Atrium brings a newer one.
+
+### Building one
+
+**1. Create.** *"Create a pipeline 'Product statistic' on the connection atrium into the collection product-statistic."* `atrium` is the name for the collections themselves. From now on nobody else writes this collection.
+
+**2. Propose.** *"Propose a version: revenue and orders per product and month, with the category from products, whenever a source changes."* Your assistant names the sources with the fields it needs and writes the query:
+
+```sql
+WITH sales AS (
+  SELECT product_id, date_trunc('month', order_date)::date AS month,
+         count(*) AS orders, sum(total) AS revenue
+  FROM orders
+  GROUP BY product_id, date_trunc('month', order_date)::date
+)
+SELECT s.product_id, s.month, p.category, s.orders, s.revenue
+FROM sales s JOIN products p ON p.product_id = s.product_id
+```
+
+The query sees only the named fields of the named sources, and may use a fixed list of functions for sums, dates, texts and numbers. If a function is refused, the message names it.
+
+**3. Preview.** The preview computes everything and shows 20 rows, the number of rows, keys that appear twice, and what would be created, changed and deleted. It also says how many values of a source are missing because they did not fit their field: a sum leaves them out.
+
+**4. Approve.** The approval makes the service account of the pipeline a **reader of every source**. The admins of a source see it in the list of members; if they remove it, the pipeline stops.
+
+### Who may see the result
+
+People who may read the result but not every source would learn something they could not see before: a sum over one order is that order. If there are such people, the approval stops and names them. Look at the list, then decide:
+
+- *"Yes, exactly these people may see the result."* The confirmation holds for this version and these accounts, and is in the audit log.
+- Or give the result to fewer people first.
+
+If somebody else can read the result later, because they joined a space or a group or lost access to a source, the **next runs are blocked** until you confirm again (*"Confirm the readers of Product statistic."*). What is already in the collection stays visible to them in the meantime: check who may read a collection before you add somebody.
+
+### When it runs
+
+- **When a source changes** (`on_update`): the worker looks every 30 seconds. At most one run per 15 minutes (`min_interval`, at least 5 minutes), however many changes there were.
+- **On a schedule**, as with other pipelines. Take one, alone or in addition, when the query uses the current date ("the last 30 days"): time passing is not a change of a source.
+- **By hand:** *"Update Product statistic now."*
+
+**Chains.** A computed collection can be the source of the next one. A run waits until the pipelines further up are through, for an hour at most, so that a collection at the end of a chain is computed once and not after every step. If one further up fails, is held or paused, the others go on with what it published last, and `problem` names it. Circles are refused.
+
+*"What depends on the collection orders?"* (`graph`) shows what a collection is computed from and what is computed from it.
+
+**After a failure** the worker tries again after 5, 15 and 60 minutes, then only when a source changes or you start it. A held run is not repeated by itself.
+
+### What to know
+
+- **All or nothing.** All sources are read in the same state, and the result replaces the old one in one step. If anything goes wrong the collection stays as it was.
+- **`as_of`** is the oldest date of the sources, not the time of the computation.
+- **Deleting.** Records that are no longer in the result are deleted by default; more than 10 % at once hold the run. What is **deleted in a source stays in the result until the next run**. For personal data, use `on_update` or run the pipeline after the deletion, and think of the backups.
+- **An incomplete source blocks the run.** That happens when its pipeline skipped rows (`on_error: skip`), when it runs in batches because it is very large, or when it has a new version and no full run since. A source whose pipeline has only a delta query becomes complete again with the first run after a new version. If a few missing rows do not matter, allow it for the source (`allow_incomplete`); the result is then marked incomplete as well.
+- **A changed field blocks the run** if the pipeline reads it. Other fields can change freely.
+- **Names.** Messages and the source line of the result name a source only to people who may read it.
+
+### Limits of an internal run
+
+All sources of a run together at most 2 million records and 1 GB, the result at most 500,000 records, the query at most 10 minutes. The person who runs the server can change this in `etl-config.yaml`:
+
+```yaml
+transform:
+  max_source_rows: 2000000
+  max_source_bytes: 1073741824
+  max_result_rows: 500000     # at most publish.max_rows
+  timeout: 10m
+```
+
+The sources are copied into temporary tables in the database for the time of a run, so leave room for them on its disk. One internal run at a time per worker; they do not hold up the runs from other systems.
+
 ## Full runs and delta runs
+
+This is about pipelines that read another system. An internal pipeline always computes everything.
 
 | | Full run | Delta run |
 |---|---|---|
@@ -276,7 +416,7 @@ You decide it per version (`delete_policy`). It takes effect in full runs only.
 
 | Setting | What happens |
 |---|---|
-| `keep` (default) | They stay |
+| `keep` (default; for internal pipelines `delete`) | They stay |
 | `mark` | A yes/no field of your choice is set to *no*, and back to *yes* when the record returns |
 | `delete` | They are deleted |
 
@@ -334,9 +474,9 @@ If you remove the connection first, its pipelines say so in `problem`, waiting r
 ## Limits
 
 - One worker works off its runs one after another. A long run delays the others; put sources that must not wait for each other on workers of their own.
-- No transformations beyond the query itself, and nothing is ever written back into the source.
+- No transformations beyond the query itself (to compute from what is already in Atrium, use an [internal pipeline](#internal-pipelines-collections-computed-from-collections)), and nothing is ever written back into the source.
 - Collections have no field for date and time: use the date, or the time as text in UTC (conversion `utc`).
-- A collection has one supplier. Data from two sources belongs in two collections, or is joined in the source.
+- A collection has one supplier. Data from two sources belongs in two collections; an internal pipeline can join them into a third.
 - Through Metabase, `GROUP_CONCAT` in MySQL cuts long lists at the limit of the database server (1024 bytes by default). With a direct connection the limit is 1 MB.
 - The history of the runs is kept without an end.
 
@@ -362,6 +502,11 @@ Pipelines that are running keep running, and the data stays. You can still list,
 | The worker says that the name `atrium` is reserved | Rename the connection in `etl-config.yaml`; its pipelines have to be made again under the new name |
 | The run ended as `held` | See [the protection against a broken source](#what-happens-to-records-the-source-no-longer-has) |
 | Rows are refused | *"Show the report of the last run."* Usually a value does not fit the type of the field |
+| A key appears twice in the result of an internal pipeline | Usually a join that multiplies rows: sum first, then join |
+| `the query failed: a text is not a valid number …` | An internal pipeline casts a text field. The message leaves the value out; look at the source |
+| A function is not permitted | Ask your assistant to write it another way. The list is short on purpose |
+| An internal run waits for another pipeline | *"Show the graph of Product statistic."* and look at the one it names |
+| People may read the result but not every source | See [Who may see the result](#who-may-see-the-result) |
 | A changed row does not arrive | The change did not move the time column. Start a full run |
 
 ## FAQ
@@ -372,6 +517,8 @@ Pipelines that are running keep running, and the data stays. You can still list,
 
 **Can a space admin set up a pipeline?** Yes, for the collections they manage, once an instance admin has released a connection to the space ([Who may do what](#who-may-do-what)).
 
+**Can a pipeline build on another one?** Yes. An [internal pipeline](#internal-pipelines-collections-computed-from-collections) computes a collection from other collections, whatever fills them, and follows their changes by itself.
+
 **Can I correct a record by hand?** Not while the pipeline supplies the collection: the next run would overwrite it. Correct it in the source. Your own remarks belong in a second collection, linked with [relations](../relations.md).
 
 **Does a pipeline count against the user limit?** No. The limit counts people.
@@ -380,4 +527,4 @@ Pipelines that are running keep running, and the data stays. You can still list,
 
 **What happens during an outage of the source?** The run fails, the records stay as they were, and the next scheduled run tries again.
 
-**How is this different from a service account with a script?** The script is yours: you write, run and monitor it, and it can read any system. A pipeline needs no code, but reads databases only. See [Connecting other systems](service-accounts.md).
+**How is this different from a service account with a script?** The script is yours: you write, run and monitor it, and it can read any system. A pipeline needs no code, but reads databases and the collections of Atrium only. See [Connecting other systems](service-accounts.md).

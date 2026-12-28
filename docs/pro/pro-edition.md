@@ -1,6 +1,6 @@
 # Atrium Pro: licence, guided offboarding, content separation, spaces in a hierarchy and connecting other systems
 
-This guide is for the **instance admins** (and, for two sections, the space admins) of an organisation that runs the **Pro** edition. It covers what the Community edition does not have: installing and renewing a licence, the guided offboarding, the separation of content from operations, spaces below other spaces, collections with members of their own, connecting other systems (service accounts, tokens and the Git sync, in [their own guide](service-accounts.md)) and keeping collections up to date from other databases ([Knowledge pipelines](knowledge-pipelines.md)). Everything else works as described in the [instance admin guide](../user/05-instance-admin.md) and the other guides. Which edition has what is listed in [Editions](../licensing.md).
+This guide is for the **instance admins** (and, for two sections, the space admins) of an organisation that runs the **Pro** edition. It covers what the Community edition does not have: installing and renewing a licence, the guided offboarding, the separation of content from operations, spaces below other spaces, collections with members of their own, connecting other systems (service accounts, tokens and the Git sync, in [their own guide](service-accounts.md)) and keeping collections up to date from other databases and computing new ones from them ([Knowledge pipelines](knowledge-pipelines.md)). Everything else works as described in the [instance admin guide](../user/05-instance-admin.md) and the other guides. Which edition has what is listed in [Editions](../licensing.md).
 
 The Pro edition is the official image. Until a licence is installed it behaves exactly like Community (up to 8 active accounts), so you can install the image first and add the licence when you have it.
 
@@ -107,7 +107,7 @@ In every edition an instance admin is admin in every team space: they run the sy
 
 - An instance admin reads, searches, reviews and changes only the spaces they are **members of**, with the role they hold there (or the default role of the space), like any other user. They no longer see the content of other team spaces, archived ones included, and an export (which needs the admin role of a space) covers only the spaces they are admin of as members.
 - They still **manage every space**: create, change, archive and restore spaces, see and change members (`space_members`, `space_add_member`, `space_remove_member`), manage users, groups, logins, the allowlist, quotas and the audit log, and use all other `admin_*` tools.
-- They see and operate every [knowledge pipeline](knowledge-pipelines.md#who-may-do-what), and design those that read another system.
+- They see and operate every [knowledge pipeline](knowledge-pipelines.md#who-may-do-what), and design those that read another system. For one that computes a collection from other collections they must be admin of all of these.
 - **Getting in when it is necessary:** an instance admin adds themselves to the space (*"Add me as reader to the HR space."*, `space_add_member`). That is possible by design and is recorded in the audit log with who, which space and which role, so that it cannot happen unnoticed. Check the audit log from time to time for `space_add_member` by instance admins.
 
 **What the setting does not do:**
