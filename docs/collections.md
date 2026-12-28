@@ -112,6 +112,8 @@ A filter is a JSON object. Each key is a field with an object of operators, and 
 
 Every write checks the values with the same filter as entries: passwords, keys, tokens, card numbers and IBANs are refused, in data and in extra. An admin can mark a text field as an **IBAN field** (`allow_iban`), for example for the bank details of partners, but only when an instance admin has switched this on (`collections.allow_iban_fields`, off by default). Then IBANs are accepted in that one field; everywhere else, and card numbers and credentials anywhere, stay refused. If the switch is turned off again, stored IBANs stay, a record that holds one can be changed only after the IBAN is removed, and dropping the mark (which the next schema change has to do) is applied only once no record holds an IBAN.
 
+A service that keeps a whole collection up to date (the worker of the [knowledge pipelines](pro/knowledge-pipelines.md), Pro) publishes it instead: any number of records in one transaction, with a rule for the records that did not come and the new `as_of`. Readers see the state before or the state after, never one in between, and a record keeps its ID and its relations. The audit log has it as `publish_objects`.
+
 ### Imports
 
 `import_objects` imports a CSV in steps:
@@ -249,7 +251,7 @@ Collections often hold personal data (contact persons, for example). The rules f
 
 ## Not part of this version
 
-- Joins between collections, and queries along several relations ([Relations](relations.md) go one step).
+- Queries that join collections (in the Pro edition an [internal pipeline](pro/knowledge-pipelines.md#internal-pipelines-collections-computed-from-collections) computes a new collection from several), and queries along several relations ([Relations](relations.md) go one step).
 - Rights per field or per record; the IBAN field is a check of values, not a right.
 - In the Community edition, a connection to a CRM, a shop or another database (in the Pro edition: [knowledge pipelines](pro/knowledge-pipelines.md)): data is entered by hand, through the chat or a file, or written by a tool outside Atrium that supplies the collection ([Supplied collections](#supplied-collections)).
 - A lock per field, so that a supplier keeps some fields and people maintain the others: the lock covers the whole collection.

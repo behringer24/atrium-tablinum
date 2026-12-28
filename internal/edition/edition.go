@@ -78,6 +78,16 @@ func PersonalChoices(r Running) bool {
 	return false
 }
 
+// BackgroundTasks says whether the edition has tasks in the background whose failure is worth a notice
+// (notify.TaskFailed). It is asked of an edition that has the optional method BackgroundTasks() bool; the Community
+// edition has none.
+func BackgroundTasks(r Running) bool {
+	if b, ok := r.(interface{ BackgroundTasks() bool }); ok {
+		return b.BackgroundTasks()
+	}
+	return false
+}
+
 // Prober is optionally implemented by an edition to say more in admin_health than its name.
 type Prober interface {
 	Probe(ctx context.Context) (detail string, err error)

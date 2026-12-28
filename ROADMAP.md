@@ -53,9 +53,9 @@ Collections of structured records are built ([docs/collections.md](docs/collecti
 - **Review for spaces with mandatory approval:** records have no drafts, so only admins write there. A change set that a curator approves as a whole would let authors write too.
 - **History per record** (today: a revision counter, the audit log with counts, and the undo of the last migration), with a retention that fits data protection.
 - **Very large exports:** `export_objects` exports one collection, and `export_knowledge` takes the collections of a space along (as JSON with schema and manifest). Still open is a background job with progress for very large exports, if the load test shows that downloads take too long.
-- **Relations, next steps:** queries along several relations and joins between collections only for concrete use cases.
+- **Relations, next steps:** queries along several relations and joins in a query only for concrete use cases (computing a collection from several is built, a Pro feature: [internal pipelines](docs/pro/knowledge-pipelines.md#internal-pipelines-collections-computed-from-collections)).
 - **Merging duplicates**, and a way to clear a value through an import (empty cells leave a field as it is).
-- **Machine feeds, remainder:** collections from MySQL, MariaDB, PostgreSQL and Metabase are built (a Pro feature, see [Knowledge pipelines](docs/pro/knowledge-pipelines.md)). Still open: a notice when a run fails or is held, and an end for the history of the runs.
+- **Machine feeds, remainder:** collections from MySQL, MariaDB, PostgreSQL and Metabase are built (a Pro feature, see [Knowledge pipelines](docs/pro/knowledge-pipelines.md)). Still open: an end for the history of the runs.
 
 ### Documentation and operations
 

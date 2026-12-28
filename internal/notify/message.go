@@ -50,6 +50,19 @@ func line(d delivery, space string) string {
 			return fmt.Sprintf("The health check %s is ok again.", name)
 		}
 		return fmt.Sprintf("The health check %s is failing. Ask your assistant for the system health.", name)
+	case TaskFailed:
+		name, state, _ := strings.Cut(d.detail, " ")
+		state, reason, _ := strings.Cut(state, ": ")
+		if reason != "" {
+			reason = ": " + reason
+		}
+		switch state {
+		case "ok":
+			return fmt.Sprintf("The background task %s works again.", name)
+		case "held":
+			return fmt.Sprintf("The background task %s is held and waits for a decision%s.", name, reason)
+		}
+		return fmt.Sprintf("The background task %s failed%s.", name, reason)
 	case MemberChanged:
 		if space != "" {
 			return fmt.Sprintf("%d %s in the space %s.", d.count, plural(d.count, "membership changed", "memberships changed"), space)
@@ -128,7 +141,7 @@ func (s *Service) personName(ctx context.Context, id *uuid.UUID) string {
 
 // items looks up what the events of a delivery are about, in the order they happened.
 func (s *Service) items(ctx context.Context, d delivery) []item {
-	if len(d.events) == 0 || d.kind == HealthChanged || d.kind == kindTest {
+	if len(d.events) == 0 || d.kind == HealthChanged || d.kind == TaskFailed || d.kind == kindTest {
 		return nil
 	}
 	rows, err := s.pool.Query(ctx, `SELECT subject_id, subject_kind, actor_id, created_at, recipient_id FROM notification_events
@@ -231,6 +244,8 @@ func lookOf(k Kind, space string) look {
 		return look{"Received", "#2563a8", "Sent by", "You are told because it was sent to your personal space.", "What was sent to my personal space?"}
 	case HealthChanged:
 		return look{"System health", "#c62828", "By", "You are told because you are an instance admin.", "Show me the system health."}
+	case TaskFailed:
+		return look{"Background task", "#c62828", "By", "You are told because you are an instance admin, or an admin of the collection the task keeps up to date.", "What is wrong with the background tasks?"}
 	case DailyReport:
 		return look{"Daily report", "#34607f", "", "", ""}
 	case MemberChanged:

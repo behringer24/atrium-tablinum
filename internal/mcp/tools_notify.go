@@ -79,7 +79,7 @@ func (s *Server) notificationsGet(ctx context.Context, msg string) (notification
 		return notificationsOut{}, err
 	}
 	active, ignored := s.Notify.Connections()
-	out := notificationsOut{Message: msg, Connections: []notificationConn{}, NotUsed: ignored, Events: notify.Kinds}
+	out := notificationsOut{Message: msg, Connections: []notificationConn{}, NotUsed: ignored, Events: s.Notify.Kinds()}
 	out.PeopleWithChoices, _ = s.Notify.ChoiceStats(ctx)
 	for _, c := range active {
 		st, ss := settings[c.Name], stats[c.Name]

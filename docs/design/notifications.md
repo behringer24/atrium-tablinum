@@ -24,6 +24,7 @@ The first step is small on purpose: a few events, two ways to deliver them (a we
 | `item_received` | somebody sends an entry or skill to a personal space (see [sharing](../sharing.md)) | the owner of that space |
 | `review_due` | the review date of an approved entry in a team space has come (checked by the periodic task, once for each review date) | the responsible person while they are active and may read the space; otherwise the curators and admins of the space, with the same fallback to the instance admins as for `draft_waiting` |
 | `health_changed` | a check of `admin_health` goes from ok to failing or back | the instance admins |
+| `task_failed` | a background task begins to fail or is held, or works again (not once per repeated run). Listed only where the running edition has tasks that report it (hook `BackgroundTasks` in `internal/edition`); the Community edition has none | the instance admins, and the admins of the space or collection the task works for |
 | `member_changed` | a person is added to a team space, their role in it changes or they are removed (`space_add_member`, `space_remove_member`, the first members of a new space) | that person, never the other members or the admins of the space |
 | `instance_admin_changed` | the instance admin right is granted or revoked (`admin_instance_admins`, offboarding) | the person, and the other instance admins |
 

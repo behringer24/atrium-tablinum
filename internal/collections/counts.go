@@ -24,6 +24,8 @@ type counts struct {
 	// InData and InExtra count, per name, the records that have it in data and in extra.
 	InData  map[string]int
 	InExtra map[string]int
+	// Changes counts the statements that changed the records (migration 00032): equal counts mean equal records.
+	Changes int64
 }
 
 type querier interface {
@@ -38,16 +40,16 @@ func loadCounts(ctx context.Context, q querier, id uuid.UUID) (counts, error) {
 	)
 	err := q.QueryRow(ctx, `
 WITH u AS (
-    SELECT objects, with_extra, bytes, fields FROM collection_counts WHERE collection_id = $1
+    SELECT objects, with_extra, bytes, fields, changes FROM collection_counts WHERE collection_id = $1
     UNION ALL
-    SELECT objects, with_extra, bytes, fields FROM collection_count_changes WHERE collection_id = $1
+    SELECT objects, with_extra, bytes, fields, changes FROM collection_count_changes WHERE collection_id = $1
 )
 SELECT (SELECT COALESCE(sum(objects), 0)::bigint FROM u), (SELECT COALESCE(sum(with_extra), 0)::bigint FROM u),
-       (SELECT COALESCE(sum(bytes), 0)::bigint FROM u),
+       (SELECT COALESCE(sum(bytes), 0)::bigint FROM u), (SELECT COALESCE(sum(changes), 0)::bigint FROM u),
        COALESCE((SELECT jsonb_object_agg(k, jsonb_build_array(in_data, in_extra)) FROM (
            SELECT k, sum((v->>0)::bigint) AS in_data, sum((v->>1)::bigint) AS in_extra
            FROM u, jsonb_each(u.fields) e(k, v) GROUP BY k) s
-       WHERE in_data <> 0 OR in_extra <> 0), '{}')`, id).Scan(&c.Objects, &c.WithExtra, &c.Bytes, &fields)
+       WHERE in_data <> 0 OR in_extra <> 0), '{}')`, id).Scan(&c.Objects, &c.WithExtra, &c.Bytes, &c.Changes, &fields)
 	if err != nil {
 		return counts{}, err
 	}
@@ -65,6 +67,49 @@ SELECT (SELECT COALESCE(sum(objects), 0)::bigint FROM u), (SELECT COALESCE(sum(w
 		}
 	}
 	return c, nil
+}
+
+// State identifies the records of a collection at one moment: the change count and the version of its schema. Two
+// equal states of a collection mean equal records and fields.
+type State struct {
+	Changes int64
+	Schema  int
+}
+
+// StateOf reads the state of a collection. Read in a transaction that sees one snapshot, it is the state of the
+// records the same transaction reads.
+func StateOf(ctx context.Context, q querier, id uuid.UUID) (State, error) {
+	var st State
+	err := q.QueryRow(ctx, `SELECT c.schema_version,
+  (SELECT COALESCE(sum(changes), 0)::bigint FROM collection_counts WHERE collection_id = $1)
+  + (SELECT COALESCE(sum(changes), 0)::bigint FROM collection_count_changes WHERE collection_id = $1)
+FROM collections c WHERE c.space_id = $1`, id).Scan(&st.Schema, &st.Changes)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return State{}, ErrNotFound
+	}
+	return st, err
+}
+
+// SchemaOf reads the schema of a collection, whoever asks: with StateOf in the same transaction it is the schema of
+// the records that transaction reads. The caller checks the rights.
+func SchemaOf(ctx context.Context, q querier, id uuid.UUID) (Schema, error) {
+	var sc Schema
+	var fields []byte
+	err := q.QueryRow(ctx, `SELECT fields, key_fields, compare_fields FROM collections WHERE space_id = $1`, id).Scan(&fields, &sc.Key, &sc.Compare)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Schema{}, ErrNotFound
+	}
+	if err != nil {
+		return Schema{}, err
+	}
+	return sc, json.Unmarshal(fields, &sc.Fields)
+}
+
+// Parked reads how many records a collection has and, per name, how many of them keep a value beside the fields
+// because it did not fit. The caller checks the rights.
+func Parked(ctx context.Context, q querier, id uuid.UUID) (records int, parked map[string]int, err error) {
+	c, err := loadCounts(ctx, q, id)
+	return c.Objects, c.InExtra, err
 }
 
 // missing reports, per field, how many records have no value in it and how many keep one in extra;
@@ -125,7 +170,7 @@ func foldCounts(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	_, err = tx.Exec(ctx, `
 WITH gone AS (
     DELETE FROM collection_count_changes WHERE collection_id = $1
-    RETURNING objects, with_extra, bytes, fields
+    RETURNING objects, with_extra, bytes, fields, changes
 ), merged AS (
     SELECT k, sum((v->>0)::bigint) AS in_data, sum((v->>1)::bigint) AS in_extra
     FROM (SELECT fields FROM collection_counts WHERE collection_id = $1 UNION ALL SELECT fields FROM gone) u,
@@ -136,6 +181,7 @@ UPDATE collection_counts SET
     objects    = objects + (SELECT COALESCE(sum(objects), 0) FROM gone),
     with_extra = with_extra + (SELECT COALESCE(sum(with_extra), 0) FROM gone),
     bytes      = bytes + (SELECT COALESCE(sum(bytes), 0) FROM gone),
+    changes    = changes + (SELECT COALESCE(sum(changes), 0) FROM gone),
     fields     = COALESCE((SELECT jsonb_object_agg(k, jsonb_build_array(in_data, in_extra)) FROM merged
                            WHERE in_data <> 0 OR in_extra <> 0), '{}')
 WHERE collection_id = $1 AND EXISTS (SELECT 1 FROM gone)`, id)

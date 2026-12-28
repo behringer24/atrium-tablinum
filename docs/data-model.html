@@ -874,7 +874,7 @@ const TABLES = [
   "<code>line</code> numbers the data rows of an import from 1, across all parts (empty rows are skipped), so that the check can name a refused row. <code>cells</code> are the raw values in the order of <code>collection_imports.header</code>, not yet converted.",
   "Written with <code>COPY</code> and read in batches at the check and the commit. Committing, cancelling or the expiry of the import deletes its rows (CASCADE)."]},
 
-{name:"collection_counts", area:"collections", mig:[24],
+{name:"collection_counts", area:"collections", mig:[24,32],
  purpose:"The counts of a collection, kept by triggers: records, records with something in extra, their size, and per name how many records have it in data and in extra. Limits, describe_collection, list_collections and the missing values of a query read them instead of the records.",
  code:["internal/collections/counts.go","internal/quota/quota.go","internal/db/migrations/00024_collection_counts.sql"],
  cols:[
@@ -882,15 +882,17 @@ const TABLES = [
   {n:"objects", t:"bigint", nn:1, d:"0"},
   {n:"with_extra", t:"bigint", nn:1, d:"0"},
   {n:"bytes", t:"bigint", nn:1, d:"0"},
-  {n:"fields", t:"jsonb", nn:1, d:"'{}'", chk:"jsonb_typeof(fields) = 'object'"}],
+  {n:"fields", t:"jsonb", nn:1, d:"'{}'", chk:"jsonb_typeof(fields) = 'object'"},
+  {n:"changes", t:"bigint", nn:1, d:"0"}],
  pk:"PRIMARY KEY (collection_id)",
  idx:[{impl:1, d:"PRIMARY KEY (collection_id)"}],
  notes:[
   "The counts of a collection are its row here <b>plus</b> its rows in <code>collection_count_changes</code>; read together in one statement they are exact in every transaction.",
   "<code>bytes</code> is the size of <code>data</code> and <code>extra</code> as JSON text, the measure of the size limit of a record; the limit <code>object_bytes</code> of <code>quotas</code> is checked against it. <code>fields</code> maps every name found in <code>data</code> or <code>extra</code> to <code>[records with it in data, records with it in extra]</code>; a query reports <code>objects</code> minus the first as missing and the second as parked.",
-  "A row is created with the collection. A write folds the differences of its collection in here just before it commits, but only when no other write holds this row (<code>FOR UPDATE SKIP LOCKED</code>), so writes never wait for each other because of the counts. Migration 24 computed the rows of the collections that existed."]},
+  "A row is created with the collection. A write folds the differences of its collection in here just before it commits, but only when no other write holds this row (<code>FOR UPDATE SKIP LOCKED</code>), so writes never wait for each other because of the counts. Migration 24 computed the rows of the collections that existed.",
+  "<code>changes</code> (migration 32) counts the statements that really changed records, an update that keeps the size included. Added up over both tables it is the change count of the collection: two equal counts mean the same records."]},
 
-{name:"collection_count_changes", area:"collections", mig:[24],
+{name:"collection_count_changes", area:"collections", mig:[24,32],
  purpose:"Differences to the counts of a collection that are not yet folded into collection_counts: one row per statement that added, changed or deleted records.",
  code:["internal/collections/counts.go","internal/db/migrations/00024_collection_counts.sql"],
  cols:[
@@ -898,7 +900,8 @@ const TABLES = [
   {n:"objects", t:"bigint", nn:1},
   {n:"with_extra", t:"bigint", nn:1},
   {n:"bytes", t:"bigint", nn:1},
-  {n:"fields", t:"jsonb", nn:1, chk:"jsonb_typeof(fields) = 'object'"}],
+  {n:"fields", t:"jsonb", nn:1, chk:"jsonb_typeof(fields) = 'object'"},
+  {n:"changes", t:"bigint", nn:1, d:"0"}],
  idx:[{n:"collection_count_changes_collection", m:"btree", d:"(collection_id)", mig:24}],
  notes:[
   "Written only by the triggers on <code>collection_objects</code>, so every path that changes records is counted: writes, imports, schema changes, the undo. Rows of a statement that changed no value are not written.",
@@ -1091,7 +1094,7 @@ const FUNCS = [
   {n:"remove_principal_memberships()", mig:"1", d:"trigger function of <code>users_remove_memberships</code> and <code>groups_remove_memberships</code>: deletes the memberships of a deleted user or group in <code>space_members</code>."},
   {n:"skill_versions_frozen()", mig:"7, replaced in 8", d:"freezes skill versions once they leave draft and decides which status changes are allowed."},
   {n:"skill_resources_frozen()", mig:"7", d:"prevents changes to the files of a version that is no longer a draft."},
-  {n:"collection_objects_count_changes()", mig:"24", d:"trigger function of <code>collection_objects_count_insert</code>, <code>_update</code> and <code>_delete</code>: sums the records a statement added, changed or deleted per collection (records, with extra, bytes, names in data and extra) and writes one row to <code>collection_count_changes</code>."},
+  {n:"collection_objects_count_changes()", mig:"24, 32", d:"trigger function of <code>collection_objects_count_insert</code>, <code>_update</code> and <code>_delete</code>: sums the records a statement added, changed or deleted per collection (records, with extra, bytes, names in data and extra) and writes one row to <code>collection_count_changes</code>, which also counts as one change (migration 32)."},
   {n:"relations_forget()", mig:"26", d:"trigger function of <code>documents_forget_relations</code>, <code>collection_objects_forget_relations</code> and <code>collections_forget_relations</code> (after delete, once per statement): deletes the relations whose source or target is one of the deleted rows."}
 ];
 

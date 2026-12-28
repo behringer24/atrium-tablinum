@@ -61,6 +61,7 @@ type flow struct {
 	status  int           // answer of the web hook
 	clock   time.Duration // how far the clock of the service is ahead of the real one
 	choices bool          // the edition lets people choose what they are told
+	tasks   bool          // the edition has tasks in the background
 }
 
 func newFlow(t *testing.T) *flow {
@@ -96,6 +97,11 @@ func newFlow(t *testing.T) *flow {
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			return f.choices
+		},
+		BackgroundTasks: func() bool {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			return f.tasks
 		},
 		Now: func() time.Time {
 			f.mu.Lock()

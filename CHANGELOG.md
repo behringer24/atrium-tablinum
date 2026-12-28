@@ -4,6 +4,39 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-28
+
+Knowledge pipelines for the people who know the data (Pro): an instance admin releases a connection to a space, and the admins of the collections there build their own pipelines on it. Internal pipelines compute new collections from existing ones, and every run is published as a whole. The audit log of a space now shows what was done to its collections, and a failed background task can be announced.
+
+### Upgrade notes
+- **Reload the tools after the update:** some tools have new actions and inputs, and assistants keep the list they read before. Reload the tools of the Atrium connector in the settings of the assistant and open a new chat; if that does not help, restart the app. This matters most for instance admins and space admins who use `admin_pipelines` and `admin_pipeline_connections` (Pro).
+- **Database migration 00032** adds the column `changes` to `collection_counts` and `collection_count_changes`, and changes the trigger function that keeps the counts of a collection. No record is rewritten. The down migration takes both back.
+- **Knowledge pipelines (Pro):** start the server and the worker `atrium-etl` in the same version, as at every update. The name `atrium` is now reserved: a connection of that name in `etl-config.yaml` has to be renamed before the worker starts. The check of the queries is stricter: a pipeline whose approved query it no longer accepts stops with the reason and writes nothing; propose a new version with the query changed as the message says.
+
+### Added
+- **Collections computed from collections (Pro):** an internal pipeline joins, filters and sums collections into a new one and keeps it up to date, whenever a source changes or on a schedule. It is set up in the chat like every pipeline, by an admin of the result and of all sources; Atrium asks separately when people could read the result but not the sources. See [Internal pipelines](docs/pro/knowledge-pipelines.md#internal-pipelines-collections-computed-from-collections), and [the whole way](docs/pro/knowledge-pipelines.md#from-a-source-to-a-statistic-the-whole-way) for an example from the source to the statistic.
+- **Space admins set up knowledge pipelines (Pro):** an instance admin releases a connection to a space, with named tables or all it has now (`admin_pipeline_connections`; `grant` only adds tables, `revoke` takes the named ones or the whole release back), and the admins of the collections there design, preview, approve and operate their own pipelines on them. Until now only instance admins could. The worker checks the release before every run. Existing pipelines go on without a release. See [Who may do what](docs/pro/knowledge-pipelines.md#who-may-do-what).
+- **Notice of a failed background task (`task_failed`):** the notifications know one more event, "a background task failed or was held", told to the instance admins and the admins of the collection the task keeps up to date, once when it begins and once when the task works again. It is offered only where the running edition has tasks that report it; the Community edition has none, so `admin_notifications` does not list it there. See [Notifications](docs/user/05-instance-admin.md#notifications).
+- **Change count of a collection:** Atrium counts how often the records of a collection have changed (every write, import, schema change, undo and deletion; not a write that changes nothing). Two equal counts mean the same records.
+
+### Changed
+- **A run of a knowledge pipeline is published as a whole (Pro):** readers see the records before the run or after it, never a state in between. A run that fails, is stopped or is `held` now leaves the collection exactly as it was; until now the rows it had read by then were written. Runs of more than 500,000 rows (`publish.max_rows` of the worker) are written in batches as before. Audited as `publish_objects`. See [Knowledge pipelines](docs/pro/knowledge-pipelines.md#all-or-nothing).
+- **Notice when a pipeline fails or is held (Pro):** with notifications switched on and `task_failed` chosen for a connection, instance admins and the admins of the collection no longer have to look for it.
+- **Faster large writes into a collection:** records are looked up by their key one by one. A large run that fills a new collection in one transaction took several times as long before, because PostgreSQL had no statistics about the new records yet.
+- **Looking at pipelines no longer uses up the writes (Pro):** the actions of `admin_pipelines` and `admin_pipeline_connections` that only show something count against the limit of reads per minute.
+
+### Fixed
+- **Audit log of a space:** `admin_audit_log` filtered by a space left out everything done to its collections. It now shows these actions too, under the name of the collection.
+- **Pipelines in the audit log (Pro):** what people do with a pipeline (create, propose, approve, pause, delete and so on) was recorded without a space, so the log of the space did not show it. It is now filed under the collection, as the runs are. Older entries stay as they are.
+- **Deleting a pipeline without access to its collection (Pro):** when instance admins do not read all team spaces (`admin_content_access`), the collection stayed locked: its supplier was the disabled account of the deleted pipeline, and nobody could write until an admin of the collection detached it. Now the records go back to the people. A collection left behind like this is freed with `manage_collection`, action `supplier`, `remove=true`.
+- **Source of a collection after its pipeline is deleted (Pro):** it now says that the pipeline is deleted, instead of naming it as if it still kept the records up to date.
+
+### Security
+- **Previews of pipelines are audited (Pro):** a preview shows rows of the source and is now recorded as `pipeline_preview`.
+- **Stricter query check of the knowledge pipelines (Pro):** the check of a query refuses more than before. Recommended for every instance with pipelines, whatever the kind of the source. The read-only transaction and the rights of the account in the source guard the source in any case; see [Security and data protection](docs/pro/knowledge-pipelines.md#security-and-data-protection) for the rights to give.
+- **Names in Slack notices:** the name of a space or of the instance is shown as it is and never read as Slack markup.
+- **Dependencies updated:** `aws-sdk-go-v2` 1.51.2 with `config` 1.34.3 and `bedrockruntime` 1.66.3 and `smithy-go` 1.32.1, all for the Bedrock embedding backend, and the current builds of the base images `golang:1.27.5-alpine` and `alpine:3.25`. `govulncheck` reports nothing.
+
 ## [0.11.0] - 2026-12-23
 
 Collections kept up to date from other systems: a collection says where its records come from and how current they are, a service account can supply it, and the knowledge pipelines of the Pro edition fill it from a database. Instance admins see the room Atrium takes at any time and can give back what a big deletion left behind.
@@ -220,7 +253,7 @@ Read these before you update; the update is not a plain `docker compose pull`.
 
 ### Fixed
 - **Tools that an edition adds to the curator and space admin groups were listed for everyone:** the change above also called the extension hook for those groups for every user, and an edition tool has no compact form, so it appeared in full in every user's list. The hook is now called for the holders of the role only, as before; the tools of the core are unaffected. A test with a stand-in edition tool covers all four groups.
-- **Long entries could not be saved:** `store_knowledge` and `update_knowledge` embedded every section of an entry before saving, one after the other at the speed of the embedding service. A long entry took longer than the client waited, the client gave up, the save was cancelled and nothing was stored, without a useful message. Now only the first `policy.inline_index_sections` sections (new setting, default 6; 0 = all, as before) are embedded while saving; the entry is stored at once and the rest is embedded by the new periodic task `index_pending` (every 15 seconds, in batches of 4 sections so that a search is not held up for long, across restarts) and found by full text until then. Sections are marked as waiting with `embedding_model = '(pending)'` (no migration), which keeps them apart from the vectors dropped by a change of the dimension that `admin_reembed` rebuilds. The answer of the tool says when part of an entry is still being indexed, and `admin_health` (check `embeddings`) counts the waiting sections. See [docs/embedding.md](docs/embedding.md#saving-long-entries).
+- **Long entries could not be saved:** `store_knowledge` and `update_knowledge` embedded every section of an entry before saving, one after the other at the speed of the embedding service. A long entry took longer than the client waited, the client gave up, the save was cancelled and nothing was stored, without a useful message. Now only the first `policy.inline_index_sections` sections (new setting, default 6; 0 = all, as before) are embedded while saving; the entry is stored at once and the rest is embedded by the new periodic task `index_pending` (every 15 seconds, in batches of 4 sections so that a search is not held up for long, across restarts) and found by full text until then. Sections are marked as waiting with `embedding_model = '(pending)'` (no migration), which keeps them apart from the vectors dropped by a change of the dimension that `admin_reembed` rebuilds. The answer of the tool says when part of an entry is still being indexed, and `admin_health` (check `embeddings`) counts the waiting sections. See [docs/embedding.md](docs/embedding.md#saving-entries).
 
 ### Upgrade notes
 - No database migration and nothing to change in an existing `config.yaml`. The new setting `policy.inline_index_sections` (default 6) decides how many sections of an entry are embedded while it is saved; `0` restores the old behaviour, in which every section is embedded before saving answers.
@@ -360,7 +393,8 @@ Planned work is listed in the [ROADMAP.md](ROADMAP.md).
 
 First release: MCP server in Go with spaces and roles, hybrid search (pgvector and full text), OAuth 2.1 with Google, Entra and generic OIDC, approval workflow, audit log, offboarding and a selectable embedding backend (TEI, OpenAI compatible, Bedrock). The image is published to the GitHub Container Registry.
 
-[Unreleased]: https://github.com/behringer24/atrium-tablinum/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/behringer24/atrium-tablinum/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/behringer24/atrium-tablinum/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/behringer24/atrium-tablinum/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/behringer24/atrium-tablinum/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/behringer24/atrium-tablinum/compare/v0.8.2...v0.9.0

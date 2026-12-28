@@ -179,6 +179,9 @@ func New(d Deps, set Settings) *Server {
 // Handler returns the HTTP handler for the /mcp endpoint, protected by bearer-token
 // authentication via verifier.
 func (s *Server) Handler(verifier auth.TokenVerifier, resourceMetadataURL string) http.Handler {
+	for _, start := range editionStart {
+		start(s)
+	}
 	h := mcp.NewStreamableHTTPHandler(s.serverFor, &mcp.StreamableHTTPOptions{
 		// Atrium keeps no state between requests: every tool call re-checks the caller, and
 		// nothing is pushed to clients. Stateless mode accepts clients of the older protocol
@@ -292,6 +295,10 @@ type call struct {
 	Actor docs.Actor
 }
 
+// actionReader is an input of a tool that changes things with some of its actions only: a call that just reads counts
+// against the limit of reads, so that looking at the state again and again does not use up the writes.
+type actionReader interface{ readsOnly() bool }
+
 // addTool registers a tool behind the central wrapper: authenticate, compute roles,
 // rate-limit writes, run, translate errors into messages the model can act on.
 func addTool[In, Out any](s *Server, ms *mcp.Server, name, title string, min tier, write bool, fn func(context.Context, *call, In) (Out, error), opts ...toolOpt) {
@@ -326,6 +333,10 @@ func addTool[In, Out any](s *Server, ms *mcp.Server, name, title string, min tie
 			if !s.allowed(ctx, min, docs.Actor{User: u, Roles: roles}) {
 				s.denied(ctx, u, client, name, "no permission for this tool")
 				return nil, zero, errNoPermission
+			}
+			write := write
+			if r, ok := any(in).(actionReader); ok && r.readsOnly() {
+				write = false
 			}
 			writes := s.limiter
 			if u.IsService() {

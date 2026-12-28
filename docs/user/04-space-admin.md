@@ -190,7 +190,7 @@ Good practice:
 - **Make a field required only when it is always known.** A required field refuses every record without it, in imports too. Missing values are reported honestly anyway (`missing`).
 - **Prefer `choice` to free text** for status and categories, so that counts per status work.
 - **Amounts in several currencies:** Atrium does not convert. Add a currency field and say in the descriptions that sums must be grouped by it.
-- **No nested objects.** The contact persons of a partner belong into a collection of their own, or into a text field; there are no relations or joins between collections.
+- **No nested objects.** The contact persons of a partner belong into a collection of their own, or into a text field; [relations](../relations.md) link the records. (With Atrium Pro, an [internal pipeline](../pro/knowledge-pipelines.md#internal-pipelines-collections-computed-from-collections) can join collections into a new one.)
 - **No secrets.** Passwords, keys, tokens, card numbers and IBANs are refused in every value (see [IBAN fields](#iban-fields) for the one exception).
 
 ### Key, normalisation and compare fields
@@ -226,13 +226,25 @@ Say where the records of a collection come from and how current they are, so tha
 
 - *"The partners come from the CRM export of the sales team, as of 1 December."* (`source` with `source` and `as_of`). `describe_collection`, `list_collections` and every answer of `query_objects` show both; an empty value removes them.
 
-When another system keeps a collection up to date through a **service account** (part of Atrium Pro, set up by an instance admin), name that account the collection's **supplier** (a [knowledge pipeline](../pro/knowledge-pipelines.md), which reads another database, does this by itself; detach it only together with the instance admin):
+When another system keeps a collection up to date through a **service account** (part of Atrium Pro, set up by an instance admin), name that account the collection's **supplier** (a [knowledge pipeline](../pro/knowledge-pipelines.md), which reads another database, does this by itself; to end it, delete the pipeline instead of detaching the supplier):
 
 - *"From now on, partners-feed@service.invalid supplies the collection 'partners'."* (`supplier` with the address, after your confirmation). From then on only the supplier writes the records: nobody adds, changes, imports or deletes any by hand, you included, and `writes_by` says `supplier`. The account needs the role of an author in the collection (`space_add_member`). It sets `source` and `as_of` itself after each update.
 - You keep the schema: fields, indexes, archiving and deleting stay with you. Tell the people who run the supplier before you change fields, because their mapping has to fit the new schema; a supplier stops rather than write into fields that changed.
 - *"Detach the supplier of 'partners'."* (`supplier` with `remove=true`, after your confirmation) gives the records back to the people; updates from the source no longer arrive.
 
 The lock covers the whole collection: data that partly comes from a source and partly from people belongs in two collections, linked with relations where needed. Relations of supplied records are linked as before, by those who would write the collection without a supplier.
+
+### Filling a collection from another database (Pro)
+
+In the Pro edition you can keep a collection up to date from a database of another system, for example the orders of the shop, with a **knowledge pipeline**. An instance admin first releases the connection to your space, with the tables you may use; then you do the rest in the chat:
+
+- *"Which pipeline connections can we use?"* (`admin_pipeline_connections`) and *"Show me ten orders from shop."* to get to know the data.
+- *"Create a pipeline from shop into the collection orders and update it every night."* (`admin_pipelines`) Your assistant proposes the query, a preview shows up to 20 rows, and you approve it. From then on only the pipeline writes the records.
+- *"How is the pipeline Orders doing?"* You also run, pause and delete it yourself, and allow a large deletion that was held.
+
+**Computed collections.** From collections you already have, whatever fills them, a pipeline can compute a new one and keep it up to date: *"Build a monthly statistic per product from orders and products, whenever one of them changes."* You need no release for this, but you must be admin of the result and of every source. If people could read the result but not the sources, Atrium names them and asks you first.
+
+You see the pipelines of the collections you manage. What you bring in can be read by everybody who reads the collection, so take only the columns that are needed. An example from the release to the finished statistic: [the whole way](../pro/knowledge-pipelines.md#from-a-source-to-a-statistic-the-whole-way).
 
 ### Changing the schema
 
@@ -447,7 +459,7 @@ Ask an instance admin when you need to:
 
 **Can I export a collection?** Yes, as its admin: *"Export the collection partners as CSV."* You get a ten-minute, single-use link to a CSV, JSON or ZIP file with all records or those you choose. The export of the whole space takes your collections along too, as JSON. See [Exporting records](#exporting-records).
 
-**Can I keep a collection in sync with our CRM?** Not yet. There is no synchronisation with a CRM or ERP: data comes in by hand, through the chat or from a file, and goes out as an export.
+**Can I keep a collection in sync with our CRM?** In the Pro edition from its database, see [Filling a collection from another database](#filling-a-collection-from-another-database-pro). In the Community edition data comes in by hand, through the chat or from a file. Nothing is written back into the CRM; data goes out as an export.
 
 **What is an index, in one sentence?** A sorted list of one field's values, like the index of a book, so that questions that compare or sort that field do not have to read every record.
 
