@@ -4,7 +4,12 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-28
+
+Knowledge pipelines for the people who know the data (Pro): an instance admin releases a connection to a space, and the admins of the collections there build their own pipelines on it. Internal pipelines compute new collections from existing ones, and every run is published as a whole. The audit log of a space now shows what was done to its collections, and a failed background task can be announced.
+
 ### Upgrade notes
+- **Reload the tools after the update:** some tools have new actions and inputs, and assistants keep the list they read before. Reload the tools of the Atrium connector in the settings of the assistant and open a new chat; if that does not help, restart the app. This matters most for instance admins and space admins who use `admin_pipelines` and `admin_pipeline_connections` (Pro).
 - **Database migration 00032** adds the column `changes` to `collection_counts` and `collection_count_changes`, and changes the trigger function that keeps the counts of a collection. No record is rewritten. The down migration takes both back.
 - **Knowledge pipelines (Pro):** start the server and the worker `atrium-etl` in the same version, as at every update. The name `atrium` is now reserved: a connection of that name in `etl-config.yaml` has to be renamed before the worker starts. The check of the queries is stricter: a pipeline whose approved query it no longer accepts stops with the reason and writes nothing; propose a new version with the query changed as the message says.
 
@@ -18,8 +23,6 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 - **A run of a knowledge pipeline is published as a whole (Pro):** readers see the records before the run or after it, never a state in between. A run that fails, is stopped or is `held` now leaves the collection exactly as it was; until now the rows it had read by then were written. Runs of more than 500,000 rows (`publish.max_rows` of the worker) are written in batches as before. Audited as `publish_objects`. See [Knowledge pipelines](docs/pro/knowledge-pipelines.md#all-or-nothing).
 - **Notice when a pipeline fails or is held (Pro):** with notifications switched on and `task_failed` chosen for a connection, instance admins and the admins of the collection no longer have to look for it.
 - **Faster large writes into a collection:** records are looked up by their key one by one. A large run that fills a new collection in one transaction took several times as long before, because PostgreSQL had no statistics about the new records yet.
-
-- **Changing a release says what it replaces (Pro):** before `grant` replaces the tables a space already has, the question names them.
 - **Looking at pipelines no longer uses up the writes (Pro):** the actions of `admin_pipelines` and `admin_pipeline_connections` that only show something count against the limit of reads per minute.
 
 ### Fixed
@@ -30,7 +33,7 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ### Security
 - **Previews of pipelines are audited (Pro):** a preview shows rows of the source and is now recorded as `pipeline_preview`.
-- **Stricter query check of the knowledge pipelines (Pro):** the check of a query, which only instance admins can write, refuses more. Recommended for every instance with pipelines, whatever the kind of the source. The read-only transaction and the rights of the account in the source guard the source in any case; see [Security and data protection](docs/pro/knowledge-pipelines.md#security-and-data-protection) for the rights to give.
+- **Stricter query check of the knowledge pipelines (Pro):** the check of a query refuses more than before. Recommended for every instance with pipelines, whatever the kind of the source. The read-only transaction and the rights of the account in the source guard the source in any case; see [Security and data protection](docs/pro/knowledge-pipelines.md#security-and-data-protection) for the rights to give.
 - **Names in Slack notices:** the name of a space or of the instance is shown as it is and never read as Slack markup.
 - **Dependencies updated:** `aws-sdk-go-v2` 1.51.2 with `config` 1.34.3 and `bedrockruntime` 1.66.3 and `smithy-go` 1.32.1, all for the Bedrock embedding backend, and the current builds of the base images `golang:1.27.5-alpine` and `alpine:3.25`. `govulncheck` reports nothing.
 
@@ -390,7 +393,8 @@ Planned work is listed in the [ROADMAP.md](ROADMAP.md).
 
 First release: MCP server in Go with spaces and roles, hybrid search (pgvector and full text), OAuth 2.1 with Google, Entra and generic OIDC, approval workflow, audit log, offboarding and a selectable embedding backend (TEI, OpenAI compatible, Bedrock). The image is published to the GitHub Container Registry.
 
-[Unreleased]: https://github.com/behringer24/atrium-tablinum/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/behringer24/atrium-tablinum/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/behringer24/atrium-tablinum/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/behringer24/atrium-tablinum/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/behringer24/atrium-tablinum/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/behringer24/atrium-tablinum/compare/v0.8.2...v0.9.0
