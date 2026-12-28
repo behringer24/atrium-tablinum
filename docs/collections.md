@@ -251,7 +251,7 @@ Collections often hold personal data (contact persons, for example). The rules f
 
 ## Not part of this version
 
-- Joins between collections, and queries along several relations ([Relations](relations.md) go one step).
+- Queries that join collections (in the Pro edition an [internal pipeline](pro/knowledge-pipelines.md#internal-pipelines-collections-computed-from-collections) computes a new collection from several), and queries along several relations ([Relations](relations.md) go one step).
 - Rights per field or per record; the IBAN field is a check of values, not a right.
 - In the Community edition, a connection to a CRM, a shop or another database (in the Pro edition: [knowledge pipelines](pro/knowledge-pipelines.md)): data is entered by hand, through the chat or a file, or written by a tool outside Atrium that supplies the collection ([Supplied collections](#supplied-collections)).
 - A lock per field, so that a supplier keeps some fields and people maintain the others: the lock covers the whole collection.

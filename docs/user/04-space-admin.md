@@ -190,7 +190,7 @@ Good practice:
 - **Make a field required only when it is always known.** A required field refuses every record without it, in imports too. Missing values are reported honestly anyway (`missing`).
 - **Prefer `choice` to free text** for status and categories, so that counts per status work.
 - **Amounts in several currencies:** Atrium does not convert. Add a currency field and say in the descriptions that sums must be grouped by it.
-- **No nested objects.** The contact persons of a partner belong into a collection of their own, or into a text field; there are no relations or joins between collections.
+- **No nested objects.** The contact persons of a partner belong into a collection of their own, or into a text field; [relations](../relations.md) link the records. (With Atrium Pro, an [internal pipeline](../pro/knowledge-pipelines.md#internal-pipelines-collections-computed-from-collections) can join collections into a new one.)
 - **No secrets.** Passwords, keys, tokens, card numbers and IBANs are refused in every value (see [IBAN fields](#iban-fields) for the one exception).
 
 ### Key, normalisation and compare fields
@@ -242,7 +242,9 @@ In the Pro edition you can keep a collection up to date from a database of anoth
 - *"Create a pipeline from shop into the collection orders and update it every night."* (`admin_pipelines`) Your assistant proposes the query, a preview shows up to 20 rows, and you approve it. From then on only the pipeline writes the records.
 - *"How is the pipeline Orders doing?"* You also run, pause and delete it yourself, and allow a large deletion that was held.
 
-You see the pipelines of the collections you manage. What you bring in can be read by everybody who reads the collection, so take only the columns that are needed. The steps are in [Knowledge pipelines](../pro/knowledge-pipelines.md#your-first-pipeline).
+**Computed collections.** From collections you already have, whatever fills them, a pipeline can compute a new one and keep it up to date: *"Build a monthly statistic per product from orders and products, whenever one of them changes."* You need no release for this, but you must be admin of the result and of every source. If people could read the result but not the sources, Atrium names them and asks you first.
+
+You see the pipelines of the collections you manage. What you bring in can be read by everybody who reads the collection, so take only the columns that are needed. An example from the release to the finished statistic: [the whole way](../pro/knowledge-pipelines.md#from-a-source-to-a-statistic-the-whole-way).
 
 ### Changing the schema
 
