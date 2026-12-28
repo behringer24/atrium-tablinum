@@ -257,10 +257,11 @@ For an [internal pipeline](#internal-pipelines-collections-computed-from-collect
 **Releasing a connection.** *"Release the table orders of shop to the space Sales."* (`admin_pipeline_connections`, action `grant`, after your confirmation)
 
 - **A release is a decision about data.** Everybody who is admin of the space or of one of its collections, now or later, can read every row and every column of the released tables, except the `blocked_columns`, and bring the data into their collections. To release less, create a view in the source and release that.
-- It names the tables, always. Releasing again replaces the list, and Atrium says what the space has now and what it would lose before you confirm; `list` shows all releases.
+- **It names tables, and only adds.** *"Release customers of shop to Sales as well"* adds one table; what is released already stays. `list` shows all releases.
+- *"Release all tables of shop to Sales"* releases every table the connection allows at that moment. A table that is added to `tables` in the configuration later is not released by itself: say the sentence again.
 - It holds for this space, not for spaces below it. Personal spaces get none.
 
-**Taking it back.** *"Take the release of shop to Sales back."* (`revoke`) Atrium first tells you which pipelines depend on it. They fail at their next run with the reason, and their collections stay as they are. A version that an instance admin approved needs no release and goes on: pause its pipeline if it should stop.
+**Taking it back.** *"Take the table customers of shop back from Sales"* takes one table back and leaves the others; *"Take the release of shop to Sales back"* ends the whole release (`revoke`). Atrium first tells you which pipelines depend on the release. Those that read a table taken back fail at their next run with the reason, and their collections stay as they are. A version that an instance admin approved needs no release and goes on: pause its pipeline if it should stop.
 
 **When instance admins do not read all spaces** ([content separated from operations](pro-edition.md#separating-content-from-operations)), they still see and operate every pipeline and may propose, preview and approve versions of those that read another system: they hold the connection and can look at its data anyway. Only to create a pipeline they have to add themselves to the space first, because that takes the writing away from the people there. All of this is in the audit log. The rows of a preview an instance admin asked for are not shown to the admins of the space, because it may read tables that are not released to them.
 
