@@ -33,7 +33,7 @@ Until now everybody who works with Atrium logs in through the identity provider,
 | Can be locked at once | yes | yes, together with all its tokens |
 | Write limit | `policy.rate_limit_writes_per_minute` | `policy.rate_limit_service_writes_per_minute` (default 600) |
 
-The account has the address `<name>@service.invalid`, a name that cannot receive mail. In `admin_list_users` it shows with `kind: service`. In the audit log its calls carry the client `token:<name>`, whatever the tool calls itself.
+The account has the address `<name>@service.invalid`, a name that cannot receive mail. In `admin_list_users` it shows with `kind: service`. In the audit log its calls carry the client `token:<name>`, whatever the tool calls itself. The accounts named `etl-<name>` belong to [knowledge pipelines](knowledge-pipelines.md), which create and delete them; accounts you create yourself are locked when they are no longer needed, not deleted.
 
 ## Issuing an account and a token
 
