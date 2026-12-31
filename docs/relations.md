@@ -115,7 +115,6 @@ Every change is recorded: `relation_add` and `relation_remove`, with the ID of t
 
 ## Not part of this version
 
-- Relations as part of the answers of `get_knowledge` and `query_objects`; the assistant asks `list_relations`.
 - Paths over several steps, joins between collections and searches by relation.
 - Types of an organisation's own, and a type catalogue per collection.
 - Relations to a particular version of an entry; a relation always means the entry as it is now.
