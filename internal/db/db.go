@@ -50,6 +50,31 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
+// migrationLock is the advisory lock of whoever changes the schema.
+const migrationLock = 0x6174_7269_756d_6462 // "atriumdb"
+
+// lockMigrations lets one process at a time change the schema of a database: another one that starts waits, and then
+// finds nothing left to do. The lock belongs to a connection of its own, outside the pool, so that a small pool
+// cannot run dry; it ends with that connection, also when the process dies.
+func lockMigrations(ctx context.Context, pool *pgxpool.Pool) (unlock func(), err error) {
+	conn, err := pgx.ConnectConfig(ctx, pool.Config().ConnConfig)
+	if err != nil {
+		return nil, fmt.Errorf("connecting for the lock of the migrations: %w", err)
+	}
+	unlock = func() { _ = conn.Close(context.WithoutCancel(ctx)) }
+	var got bool
+	err = conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, int64(migrationLock)).Scan(&got)
+	if err == nil && !got {
+		slog.Info("Another process is preparing the database: waiting for it")
+		_, err = conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, int64(migrationLock))
+	}
+	if err != nil {
+		unlock()
+		return nil, fmt.Errorf("locking the migrations: %w", err)
+	}
+	return unlock, nil
+}
+
 // Migrate checks the stored embedding dimension, applies pending migrations and
 // records the embedding setup in `meta` on first start. It refuses to run when the
 // configured dimension differs from the one the database was created with.
@@ -57,6 +82,11 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, emb Embedding) error {
 	if emb.Dimensions < 1 || emb.Dimensions > maxIndexableDimensions {
 		return fmt.Errorf("embedding.dimensions %d out of range 1..%d", emb.Dimensions, maxIndexableDimensions)
 	}
+	unlock, err := lockMigrations(ctx, pool)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	change, err := checkDimension(ctx, pool, emb)
 	if err != nil {
 		return err
@@ -96,6 +126,11 @@ func MigrateEdition(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS) error {
 	if fsys == nil {
 		return nil
 	}
+	unlock, err := lockMigrations(ctx, pool)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	sqlDB := stdlib.OpenDBFromPool(pool)
 	defer sqlDB.Close()
 	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, fsys,

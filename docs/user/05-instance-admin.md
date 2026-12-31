@@ -449,7 +449,7 @@ Two settings in `config.yaml` (`audit:`) let you keep the audit log where the se
 
 ### Health
 
-*"Show the Atrium health."* (`admin_health`) reports the database, the embedding service, the room Atrium takes and the disks have left (the same figures as the daily report, see [Disk space and database size](#disk-space-and-database-size)), background jobs and tasks, and the edition. The Pro edition adds the check `pipeline_workers`: whether the workers of the [knowledge pipelines](../pro/knowledge-pipelines.md) run, in the same version as the server (`not in use` without pipelines). The TLS certificate is managed by the proxy and not checked by Atrium, so monitor its expiry there. `/healthz` and `/readyz` are for monitoring tools; `/readyz` answers only `ok` or `not ready`, and the reason is in the log and in `admin_health`.
+*"Show the Atrium health."* (`admin_health`) reports the database, the embedding service, the room Atrium takes and the disks have left (the same figures as the daily report, see [Disk space and database size](#disk-space-and-database-size)), background jobs and tasks, and the edition. The Pro edition adds the check `pipeline_workers`: whether the workers of the [knowledge pipelines](../pro/knowledge-pipelines.md) run, in the same version as the server (`not in use` without pipelines). The TLS certificate is managed by the proxy and not checked by Atrium, so monitor its expiry there. `/healthz` and `/readyz` are for monitoring tools; `/readyz` answers `ok` when the server reaches the database and is not about to stop, else `not ready` with the reason in the log. The embedding service is not part of it, because Atrium answers without it, with full text search; `admin_health` and the notice `health_changed` report it. Behind a load balancer see [Health checks and stopping](../deployment.md#health-checks-and-stopping).
 
 ### Disk space and database size
 
@@ -507,7 +507,7 @@ As instance admin you can take everything out, not only a backup. *"Export all A
 
 - **Rights:** the export follows the admin role. Instance admins hold it in every team space, archived ones included. **Personal spaces are never part of the export** and nobody but their owner can export one.
 - **What it contains:** entries in every state (approved, draft, returned, archived). The collections of each space that you administer, each in a folder `collections/<name>/` of the space with its records as JSON, `schema.json` and `manifest.json` (see [Collections](#collections)). Not included: older versions of an entry, handoffs, skills (each released skill has its own ZIP export, see [Skills](../skills.md)) and the audit log.
-- **The link is a credential.** It is signed, valid for ten minutes, works once and is checked again when it is opened: a locked account or a lost admin role gets nothing. Links do not survive a restart of the server. Up to two exports run at the same time; a third is turned away with the request to try again shortly.
+- **The link is a credential.** It is random, valid for ten minutes, works once and is checked again when it is opened: a locked account or a lost admin role gets nothing. Atrium stores only a hash of it, and a restart of the server does not end it. Up to two exports run at the same time; a third is turned away with the request to try again shortly.
 - **Behind a proxy:** the link points to `/export/…` on the public address (`instance.base_url`). Like `/mcp`, it needs no login in the browser and must reach the server unchanged.
 - **Large instances:** the archive is built while it is sent, so it does not fill the server's memory, but a very large export takes time. Do not close the browser tab; an interrupted download does not open as a ZIP.
 - **Trace:** one audit entry `knowledge_export` per space with the number of entries (and of collections and records, if any went along), and one `collection_export` per collection with `via: knowledge_export`.
@@ -612,7 +612,7 @@ Search uses an embedding service you choose (your own TEI server, OpenAI-compati
 | Nobody can log in | Check the identity provider settings and the allowlist; `login_denied` in the audit log names the reason. Check `/readyz` and the server log |
 | A user cannot be added to a space | They must have logged in once |
 | Assistants do not know the new context | Only new connections get it. Start a new chat |
-| `/readyz` says `not ready` | Look at `admin_health` and the server log (database or embedding service) |
+| `/readyz` says `not ready` | The server does not reach the database, or it is stopping. The reason is in the server log |
 | The server does not start after an update | Read the log: the upgrade notes list settings that are now refused (for example `dev_mode` on a non-loopback address, a wrong redirect pattern) |
 | Search finds nothing new | Indexing is asynchronous; check the embedding service and the health of background tasks |
 | Limits trigger for many users at once | Check `trusted_proxies`: if wrong, all users share one address |

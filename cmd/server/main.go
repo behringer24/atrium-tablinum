@@ -6,12 +6,14 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -266,6 +268,9 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 		_, err := storage.RecordSize(ctx, pool, time.Now())
 		return err
 	}})
+	runner.AddPeriodic(jobs.Periodic{Name: "export_links", Every: time.Hour, Run: func(ctx context.Context) error {
+		return mcpserver.PurgeExportLinks(ctx, pool)
+	}})
 	runner.AddPeriodic(jobs.Periodic{Name: "reembed", Every: time.Minute, Run: reembedder.Run})
 	// A long entry is saved with its first sections embedded; this task embeds the rest, so that
 	// saving answers at once and does not depend on how long the embedding service needs.
@@ -488,16 +493,21 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 	mux.Handle("GET /export/{token}", mcpSrv.ExportHandler())
 	mux.Handle("POST /import/{token}", mcpSrv.ImportHandler())
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
-	mux.Handle("GET /readyz", readiness(log, func(ctx context.Context) error {
+	// The embedding service is not asked: without it Atrium still answers, with full text search. admin_health and
+	// the notice health_changed report it.
+	var stopping atomic.Bool
+	mux.Handle("GET /readyz", readiness(log, &stopping, func(ctx context.Context) error {
 		if err := pool.Ping(ctx); err != nil {
 			return fmt.Errorf("database unreachable: %w", err)
-		}
-		if err := emb.Ping(ctx); err != nil {
-			return fmt.Errorf("embedder not ready: %w", err)
 		}
 		return nil
 	}))
 
+	// Before the background tasks start: with a port that is in use there is nothing to wait for.
+	ln, err := net.Listen("tcp", cfg.Instance.Listen)
+	if err != nil {
+		return err
+	}
 	if err := runner.Start(ctx); err != nil {
 		return err
 	}
@@ -507,16 +517,38 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 	// but a client that sends a body byte by byte cannot hold a connection forever.
 	srv := &http.Server{Addr: cfg.Instance.Listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
-	go func() {
-		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(shutdownCtx)
-	}()
-
 	log.Info("Server starting", "product", cfg.Instance.ProductName, "listen", cfg.Instance.Listen, "base_url", cfg.Instance.BaseURL)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	return serve(ctx, stop, srv, ln, log, &stopping, cfg.Instance.ShutdownDelay)
+}
+
+// drainTime is how long open requests get to finish once the server takes no new ones.
+const drainTime = 10 * time.Second
+
+// serve answers requests until ctx ends. Then it first says so in /readyz (stopping) and goes on for delay, so that a
+// load balancer stops sending; after that it takes no new requests and waits for the open ones. A second signal ends
+// the process at once (release gives the signals back).
+func serve(ctx context.Context, release func(), srv *http.Server, ln net.Listener, log *slog.Logger, stopping *atomic.Bool, delay time.Duration) error {
+	failed := make(chan error, 1)
+	go func() { failed <- srv.Serve(ln) }()
+	select {
+	case err := <-failed:
+		release() // ends the background tasks, too
 		return err
+	case <-ctx.Done():
+	}
+	release()
+	stopping.Store(true)
+	log.Info("Server stopping", "delay", delay)
+	select {
+	case err := <-failed:
+		return err
+	case <-time.After(delay):
+	}
+	sctx, cancel := context.WithTimeout(context.Background(), drainTime)
+	defer cancel()
+	if err := srv.Shutdown(sctx); err != nil {
+		log.Warn("Requests were still open when the server stopped", "error", err)
+		_ = srv.Close()
 	}
 	return nil
 }
@@ -535,14 +567,18 @@ func devFirst(dev, next auth.TokenVerifier) auth.TokenVerifier {
 
 // readiness answers /readyz. The endpoint is public, so it says only ok or not ready (what is
 // wrong goes to the log, and admin_health shows it to admins), and a result is reused for a few
-// seconds so that polling it cannot be used to hammer the database and the embedding service.
-func readiness(log *slog.Logger, check func(context.Context) error) http.Handler {
+// seconds so that polling it cannot be used to hammer the database.
+func readiness(log *slog.Logger, stopping *atomic.Bool, check func(context.Context) error) http.Handler {
 	var (
 		mu      sync.Mutex
 		checked time.Time
 		ready   bool
 	)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if stopping.Load() {
+			http.Error(w, "not ready", http.StatusServiceUnavailable)
+			return
+		}
 		mu.Lock()
 		if time.Since(checked) > 5*time.Second {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)

@@ -61,7 +61,10 @@ type Instance struct {
 	// terminated by the bundled nginx, an existing reverse proxy or a tunnel.
 	BaseURL string `yaml:"base_url"`
 	Listen  string `yaml:"listen"`
-	DevMode bool   `yaml:"dev_mode"`
+	// ShutdownDelay is how long the server goes on answering after it was told to stop, while /readyz says "not
+	// ready", so that a load balancer takes it out first. 0 = it stops at once.
+	ShutdownDelay time.Duration `yaml:"shutdown_delay"`
+	DevMode       bool          `yaml:"dev_mode"`
 	// TrustedProxies lists CIDRs (or single IPs) whose X-Forwarded-For/-Proto/-Host
 	// headers are honoured. Empty = the server is reached directly and ignores them.
 	TrustedProxies []string `yaml:"trusted_proxies"`
@@ -451,6 +454,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Instance.Listen == "" {
 		add("instance.listen must not be empty")
+	}
+	if c.Instance.ShutdownDelay < 0 || c.Instance.ShutdownDelay > 5*time.Minute {
+		add("instance.shutdown_delay must be between 0 and 5m")
 	}
 	if u, err := url.Parse(c.Instance.BaseURL); err != nil || u.Host == "" {
 		add("instance.base_url must be an absolute URL")

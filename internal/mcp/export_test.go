@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/behringer24/atrium-tablinum/internal/authz"
 	"github.com/behringer24/atrium-tablinum/internal/spaces"
@@ -217,7 +216,10 @@ func TestExportLinkIsSingleUseShortLivedAndRechecked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stale := e.srv.set.BaseURL + "/export/" + e.srv.exports.issue(admin.ID, sp.ID.String(), time.Now().Add(-2*exportLinkTTL))
+	stale := e.exportURL(t, "sadmin@x.de", map[string]any{"space": "support"})
+	if _, err := e.srv.Pool.Exec(e.ctx, `UPDATE export_links SET expires_at = now() - interval '1 second'`); err != nil {
+		t.Fatal(err)
+	}
 	if status, _ := download(t, stale); status != http.StatusNotFound {
 		t.Errorf("expired link: HTTP %d", status)
 	}
@@ -240,5 +242,51 @@ func TestExportLinkIsSingleUseShortLivedAndRechecked(t *testing.T) {
 	}
 	if status, _ := download(t, locked); status != http.StatusNotFound {
 		t.Errorf("link of a locked account: HTTP %d", status)
+	}
+}
+
+// The links live in the database: another process, or the same one after a restart, serves them, also once in all, and
+// the database never holds a token.
+func TestExportLinksOutliveTheProcess(t *testing.T) {
+	e := exportEnv(t)
+	e.team(t, "support", "Support", false, map[string]authz.Role{"sadmin@x.de": authz.Admin})
+	url := e.exportURL(t, "sadmin@x.de", map[string]any{"space": "support"})
+	token := url[strings.LastIndex(url, "/")+1:]
+
+	other := New(e.srv.Deps, e.srv.set)
+	mux := http.NewServeMux()
+	mux.Handle("GET /export/{token}", other.ExportHandler())
+	get := func() int {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/export/"+token, nil))
+		return rec.Code
+	}
+	var plain bool
+	if err := e.srv.Pool.QueryRow(e.ctx, `SELECT EXISTS (SELECT 1 FROM export_links x WHERE x::text LIKE '%' || $1 || '%')`, token).Scan(&plain); err != nil || plain {
+		t.Fatalf("the token is stored: %v %v", plain, err)
+	}
+	if code := get(); code != http.StatusOK {
+		t.Fatalf("another process: HTTP %d", code)
+	}
+	if status, _ := download(t, url); status != http.StatusNotFound {
+		t.Errorf("a link used elsewhere worked again: HTTP %d", status)
+	}
+
+	// What nobody used is deleted once it has expired.
+	e.exportURL(t, "sadmin@x.de", map[string]any{"space": "support"})
+	count := func() (n int) {
+		if err := e.srv.Pool.QueryRow(e.ctx, `SELECT count(*) FROM export_links`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if err := PurgeExportLinks(e.ctx, e.srv.Pool); err != nil || count() != 1 {
+		t.Fatalf("an open link was purged: %v", err)
+	}
+	if _, err := e.srv.Pool.Exec(e.ctx, `UPDATE export_links SET expires_at = now() - interval '1 second'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := PurgeExportLinks(e.ctx, e.srv.Pool); err != nil || count() != 0 {
+		t.Fatalf("an expired link is still there: %v", err)
 	}
 }

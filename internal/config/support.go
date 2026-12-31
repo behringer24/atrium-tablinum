@@ -28,6 +28,7 @@ func (c Config) SupportSummary() map[string]any {
 		"instance": map[string]any{
 			"host": host, "log_level": c.Instance.LogLevel, "dev_mode": c.Instance.DevMode,
 			"trusted_proxies": len(c.Instance.TrustedProxies), "own_icon": c.Instance.IconFile != "",
+			"shutdown_delay": c.Instance.ShutdownDelay.String(),
 		},
 		"auth": map[string]any{
 			"providers": providers, "bootstrap_admins": len(c.Auth.BootstrapAdmins),

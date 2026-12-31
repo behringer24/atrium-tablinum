@@ -28,6 +28,15 @@ The server itself limits: requests are read within a minute (headers within ten 
 
 Your own proxy should add what it does best: a connection and request limit for `/oauth/` (nginx `limit_req_zone` and `limit_conn`), `client_body_timeout` and `client_header_timeout`, and HSTS. The bundled nginx template sets HSTS. `/readyz` is public and says only `ok` or `not ready`; if you do not want it reachable from outside, allow it for your monitoring only in the proxy.
 
+## Health checks and stopping
+
+- **`/healthz`** answers `ok` as long as the process runs.
+- **`/readyz`** answers `ok` when the server can work: it reaches the database and is not about to stop. This is the address for a load balancer. It does **not** ask the embedding service: without that Atrium still answers, with full text search. A failing embedding service shows in `admin_health` (check `embedder`), and with notifications the event `health_changed` reports it.
+- **Stopping.** When the server is told to stop (`docker compose stop`, SIGTERM), `/readyz` answers `not ready` at once. The server goes on answering for `instance.shutdown_delay` (default 0), then takes no new requests and gives open ones ten seconds. Behind a load balancer set the delay longer than it needs to notice, for example `10s` with a check every five seconds, and give the container enough time in the compose file: `stop_grace_period: 30s` (Docker kills it after 10 seconds otherwise).
+- **Starting.** Migrations of the database run under a lock. A second process that starts at the same time waits until the first one is done.
+
+These points do not make several servers on one database a supported setup yet; see the [roadmap](../ROADMAP.md).
+
 ## Separate database accounts
 
 The server must not run as the database's superuser: a flaw in it, or anybody who gets hold of its connection string, could then switch off the triggers that freeze released skills, rewrite or delete audit entries, or change the schema. Atrium therefore uses two accounts:

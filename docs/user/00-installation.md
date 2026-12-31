@@ -195,7 +195,8 @@ curl -fsS https://atrium.example.com/readyz
 
 - `docker compose ps` shows `server`, `postgres` and `tei-embed` running and `db-init` exited with code 0.
 - `/healthz` answers as soon as the server runs.
-- `/readyz` answers `ok` when the database and the embedding service are ready. Until TEI has loaded its model it says `not ready`; that is normal for the first minutes. If it stays that way, the reason is in the server log and, once you can log in, in `admin_health`.
+- `/readyz` answers `ok` when the server reaches the database. If it says `not ready`, the reason is in the server log.
+- The embedding service is not part of `/readyz`. TEI needs some minutes to load its model at the first start (`docker compose logs tei-embed`); until then search uses full text only. Once you can log in, `admin_health` shows it as the check `embedder`.
 - `https://atrium.example.com/.well-known/oauth-protected-resource` should return a short JSON document: proof that the proxy forwards the paths the login needs.
 
 Do this from outside the network (a phone with mobile data does), so that you test what the assistants will see.
@@ -251,7 +252,8 @@ Migrations only go forward: going back to an older version after a migration nee
 | Symptom | Likely cause and fix |
 |---|---|
 | `docker compose` stops with "set APP_DB_PASSWORD in .env" | A password is missing in `.env`. Fill in all three passwords |
-| `/readyz` says `not ready` for a long time | TEI is still downloading or loading its model (look at `docker compose logs tei-embed`), or has too little memory: use the small-host `TEI_ARGS`. For the exact reason see the server log or `admin_health` |
+| `/readyz` says `not ready` | The server does not reach the database. The reason is in the server log |
+| `admin_health` shows `embedder` as failing for a long time | TEI is still downloading or loading its model (look at `docker compose logs tei-embed`), or has too little memory: use the small-host `TEI_ARGS`. The check names the exact reason |
 | TEI is killed or restarts | Out of memory. Set `TEI_ARGS` as in step 5 or use an API service |
 | The login ends with an error at Google | The redirect address at Google differs from `<ATRIUM_BASE_URL>/oauth/callback/google` in even one character (scheme, host, path), or the consent screen is in the status "Testing" and the account is not a listed test user |
 | "Account not allowed" after login | The address is outside `ATRIUM_ALLOWED_DOMAIN` and not in `allowed_emails`. An instance admin can add it with `admin_allowlist`; the first admin must use `ADMIN_EMAIL` |
@@ -287,7 +289,7 @@ In `config.yaml`: every setting has a comment in `config.example.yaml`. Configur
 For variant A, 80 and 443. For variants B and C, only what your proxy or tunnel needs; the Atrium server port (8080) and the database stay internal.
 
 **How do I know the instance is healthy later?**
-Let your monitoring call `/readyz`, and ask *"Show the Atrium health."* now and then. Keep an eye on the expiry of the certificate at your proxy: Atrium does not check it.
+Let your monitoring call `/readyz` (it says whether the server and the database work, not the embedding service), switch on the [notifications](05-instance-admin.md#notifications) for `health_changed`, and ask *"Show the Atrium health."* now and then. Keep an eye on the expiry of the certificate at your proxy: Atrium does not check it.
 
 **How do I stop or start it?**
 `docker compose stop` and `docker compose up -d`. The data lives in volumes and survives; `docker compose down` removes containers but keeps the volumes.
