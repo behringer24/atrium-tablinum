@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/fstest"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -61,6 +63,51 @@ func TestMigrateFreshAndIdempotent(t *testing.T) {
 	}
 	if v, ok, _ := getMeta(ctx, pool, metaEmbeddingDimensions); !ok || v != "1024" {
 		t.Errorf("meta dimensions = %q", v)
+	}
+}
+
+// Several processes that start at the same time: one migrates, the others wait and find it done.
+func TestMigrateAtTheSameTime(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	fsys := fstest.MapFS{"00001_first.sql": {Data: []byte("-- +goose Up\nCREATE TABLE edition_sample (id int);\n-- +goose Down\nDROP TABLE edition_sample;\n")}}
+	together := func() {
+		t.Helper()
+		errs := make(chan error, 4)
+		for i := 0; i < cap(errs); i++ {
+			go func() {
+				err := Migrate(ctx, pool, Embedding{Model: "test", Dimensions: 4})
+				if err == nil {
+					err = MigrateEdition(ctx, pool, fsys)
+				}
+				errs <- err
+			}()
+		}
+		for i := 0; i < cap(errs); i++ {
+			if err := <-errs; err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	together()
+	// An update, too: everybody sees the same new migration. It takes a moment, so that without the lock all of them
+	// would be in the middle of it.
+	fsys["00002_second.sql"] = &fstest.MapFile{Data: []byte("-- +goose Up\nSELECT pg_sleep(0.3);\nCREATE TABLE edition_second (id int);\n-- +goose Down\nDROP TABLE edition_second;\n")}
+	together()
+	// The lock is gone with them.
+	for i := 0; ; i++ {
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+			WHERE l.locktype = 'advisory' AND d.datname = current_database()`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 {
+			break
+		}
+		if i == 50 {
+			t.Fatalf("%d locks are left", n)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

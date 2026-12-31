@@ -14,6 +14,9 @@ instance:
   log_level: info                         # debug adds one log line per MCP request (see docs/skills.md)
   base_url: "${ATRIUM_BASE_URL}"          # public HTTPS address, no matter which proxy sits in front (.env)
   listen: ":8080"
+  # Behind a load balancer: how long the server goes on answering after it was told to stop, while /readyz
+  # already says "not ready". Longer than the load balancer needs to notice. 0 = stop at once.
+  # shutdown_delay: 10s
   dev_mode: false                         # local only (base_url on localhost and listen on 127.0.0.1); static test token
   # dev_token: "at-least-16-characters"   # mandatory with dev_mode, is neither generated nor logged
   # Proxies whose X-Forwarded-* headers are trusted (IP or CIDR).

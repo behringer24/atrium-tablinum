@@ -5,12 +5,22 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 ## [Unreleased]
 
 ### Upgrade notes
+- **`/readyz` no longer asks the embedding service.** It says whether the server reaches the database and is not about to stop. If your monitoring used it to notice a failed embedding service, switch on the notice `health_changed` or look at `admin_health` (check `embedder`).
+- **Database migration 00033** adds the table `export_links`. Export links made before the update do not work after it; ask for new ones.
 - **Accounts of deleted pipelines (Pro):** at the first start, a migration of the Pro edition retires the service accounts `etl-...` that deleted pipelines left behind: they are locked, lose their roles and are renamed. Accounts of pipelines that exist and accounts that ever had a token are not touched.
 
+### Added
+- **Orderly stop behind a load balancer:** a server that is told to stop says `not ready` in `/readyz` at once and goes on answering for `instance.shutdown_delay` (new, default 0), before it takes no more requests. See [Health checks and stopping](docs/deployment.md#health-checks-and-stopping).
+
 ### Changed
+- **A failed embedding service no longer takes Atrium out of a load balancer:** `/readyz` depends on the database only. Atrium answers with full text search meanwhile.
+- **Export links survive a restart of the server:** they are stored in the database, only as a hash, and still work once and for ten minutes.
 - **The service account of a knowledge pipeline is deleted with it (Pro):** it disappears from the lists of accounts and the short name of the pipeline can be used again at once. The audit log keeps the old account as `etl-<name>.deleted-<date>-<id>`. See [Knowledge pipelines](docs/pro/knowledge-pipelines.md).
 
 ### Fixed
+- **Open requests at a stop:** the server ended without waiting for the requests it was still answering. They now get up to ten seconds.
+- **A port that is in use** left the server hanging at the start instead of ending it with the error.
+- **Two servers starting at the same time** on one database could get in each other's way while they migrated it. The second one now waits.
 - **Deleting a collection that a pipeline supplies (Pro)** left the service account of the pipeline active, with its reader role in the sources of an internal pipeline. The account now goes with the pipeline.
 
 ## [0.12.0] - 2026-12-28

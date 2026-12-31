@@ -2,14 +2,11 @@ package mcpserver
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,9 +17,8 @@ import (
 
 // export_objects hands out a link to a file with the records of a collection, made on the server's side
 // at the download (collections/export.go), so that the records never pass through the assistant. The
-// link is the one of export_knowledge (export.go): signed, single-use, ten minutes. What it exports is
-// kept in memory under a random id that the link names, so that a long filter does not make a long
-// link; like the key of the links, it does not survive a restart.
+// link is the one of export_knowledge (export.go): single-use, ten minutes. What it exports is
+// stored with the link, so that a long filter does not make a long link.
 
 // collectionScope marks the scope of a link that exports records.
 const collectionScope = "collection:"
@@ -30,63 +26,10 @@ const collectionScope = "collection:"
 // maxPendingPerUser bounds the export links of records a user holds at once.
 const maxPendingPerUser = 10
 
-type pendingExport struct {
-	user       uuid.UUID
-	collection uuid.UUID
-	spec       collections.Export
-	expires    time.Time
-}
-
-// pendingExports keeps what the open links of export_objects export.
-type pendingExports struct {
-	mu   sync.Mutex
-	jobs map[string]pendingExport
-}
-
-func newPendingExports() *pendingExports {
-	return &pendingExports{jobs: map[string]pendingExport{}}
-}
-
-// put keeps an export until its link expires and returns its id.
-func (p *pendingExports) put(job pendingExport, now time.Time) (string, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	mine := 0
-	for id, j := range p.jobs {
-		switch {
-		case !now.Before(j.expires):
-			delete(p.jobs, id)
-		case j.user == job.user:
-			mine++
-		}
-	}
-	if mine >= maxPendingPerUser {
-		return "", userErr(fmt.Sprintf("You hold %d export links that were not used yet. Use one of them, or wait until they expire (ten minutes).", mine))
-	}
-	b := make([]byte, 12)
-	if _, err := rand.Read(b); err != nil {
-		panic("no randomness: " + err.Error())
-	}
-	id := base64.RawURLEncoding.EncodeToString(b)
-	p.jobs[id] = job
-	return id, nil
-}
-
-// get returns the export of a link of the user, without using it up.
-func (p *pendingExports) get(id string, user uuid.UUID, now time.Time) (pendingExport, bool) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	j, ok := p.jobs[id]
-	if !ok || j.user != user || !now.Before(j.expires) {
-		return pendingExport{}, false
-	}
-	return j, true
-}
-
-func (p *pendingExports) drop(id string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	delete(p.jobs, id)
+// openCollectionLinks is how many unused links of export_objects a user holds.
+func (s *Server) openCollectionLinks(ctx context.Context, user uuid.UUID) (n int, err error) {
+	err = s.Pool.QueryRow(ctx, `SELECT count(*) FROM export_links WHERE user_id = $1 AND spec IS NOT NULL AND expires_at > now()`, user).Scan(&n)
+	return n, err
 }
 
 // ---- tool ------------------------------------------------------------------------------
@@ -147,14 +90,21 @@ func (s *Server) exportObjects(ctx context.Context, c *call, in exportObjectsIn)
 		return exportObjectsOut{}, err
 	}
 	now := time.Now()
-	id, err := s.collExports.put(pendingExport{user: c.Actor.User.ID, collection: col.ID, spec: spec, expires: now.Add(exportLinkTTL)}, now)
+	open, err := s.openCollectionLinks(ctx, c.Actor.User.ID)
 	if err != nil {
 		return exportObjectsOut{}, err
 	}
-	url := strings.TrimRight(s.set.BaseURL, "/") + "/export/" + s.exports.issue(c.Actor.User.ID, collectionScope+id, now)
+	if open >= maxPendingPerUser {
+		return exportObjectsOut{}, userErr(fmt.Sprintf("You hold %d export links that were not used yet. Use one of them, or wait until they expire (ten minutes).", open))
+	}
+	token, expires, err := s.issueExportLink(ctx, exportLink{user: c.Actor.User.ID, scope: collectionScope + col.ID.String(), spec: &spec})
+	if err != nil {
+		return exportObjectsOut{}, err
+	}
+	url := strings.TrimRight(s.set.BaseURL, "/") + "/export/" + token
 	file := spec.FileName(col, now)
 	out := exportObjectsOut{Collection: col.Name, Records: records, Download: downloadInfo{URL: url, File: file,
-		ExpiresAt:  now.Add(exportLinkTTL).UTC().Format(time.RFC3339),
+		ExpiresAt:  expires.UTC().Format(time.RFC3339),
 		Curl:       `curl --fail -sS -o "` + file + `" "` + url + `"`,
 		PowerShell: `Invoke-WebRequest -Uri "` + url + `" -OutFile "` + file + `"`}}
 	out.Message = "Give the link to the user, who opens it in a browser; if you can run commands and the user wants the file on this machine, " +
@@ -168,15 +118,15 @@ func (s *Server) exportObjects(ctx context.Context, c *call, in exportObjectsIn)
 // serveCollectionExport streams the file of an export_objects link. serveExport has checked the link,
 // the account and the rate; the right is checked again here and once more in the snapshot of the
 // records.
-func (s *Server) serveCollectionExport(w http.ResponseWriter, r *http.Request, claims linkClaims, a docs.Actor, now time.Time) {
+func (s *Server) serveCollectionExport(w http.ResponseWriter, r *http.Request, token string, link exportLink, a docs.Actor, now time.Time) {
 	ctx := r.Context()
-	id := strings.TrimPrefix(claims.Scope, collectionScope)
-	job, ok := s.collExports.get(id, a.User.ID, now)
-	if !ok || s.Collections == nil {
+	id, err := uuid.Parse(strings.TrimPrefix(link.scope, collectionScope))
+	if err != nil || link.spec == nil || s.Collections == nil {
 		http.Error(w, "this link is not valid or has expired", http.StatusNotFound)
 		return
 	}
-	col, _, err := s.Collections.CheckExport(ctx, a, job.collection, job.spec)
+	spec := *link.spec
+	col, _, err := s.Collections.CheckExport(ctx, a, id, spec)
 	if err != nil {
 		if errors.Is(err, collections.ErrInvalid) {
 			http.Error(w, "the collection changed since the link was made; ask for a new one", http.StatusConflict)
@@ -193,22 +143,21 @@ func (s *Server) serveCollectionExport(w http.ResponseWriter, r *http.Request, c
 		http.Error(w, "other exports are running, please try again in a moment", http.StatusServiceUnavailable)
 		return
 	}
-	if !s.exports.consume(claims, now) {
-		http.Error(w, "this link is not valid or has expired", http.StatusNotFound)
+	if err := s.useExportLink(ctx, token); err != nil {
+		refuseLink(w, err)
 		return
 	}
-	s.collExports.drop(id)
 	ct := "text/csv; charset=utf-8"
 	switch {
-	case job.spec.Zip:
+	case spec.Zip:
 		ct = "application/zip"
-	case job.spec.Format == collections.FormatJSON:
+	case spec.Format == collections.FormatJSON:
 		ct = "application/json"
 	}
 	cw := &countingWriter{w: w}
-	res, err := s.Collections.Export(ctx, a, job.collection, job.spec, &headerWriter{w: cw, start: func() {
+	res, err := s.Collections.Export(ctx, a, id, spec, &headerWriter{w: cw, start: func() {
 		w.Header().Set("Content-Type", ct)
-		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", job.spec.FileName(col, now)))
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", spec.FileName(col, now)))
 	}}, now)
 	if err != nil {
 		if cw.n == 0 {

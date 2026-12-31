@@ -18,7 +18,7 @@ A self-hosted, vendor-neutral knowledge store for AI assistants (MCP). Knowledge
 
 3. Verify: `https://<domain>/healthz` and `/readyz`; for client setup see [docs/auth.md](docs/auth.md).
 
-The first model load of `tei-embed` takes a few minutes; until then `/readyz` reports "not ready".
+The first model load of `tei-embed` takes a few minutes; until then search uses full text only, and `admin_health` reports the check `embedder` as failing.
 
 Releases and the prebuilt image from the GitHub Container Registry: [docs/release.md](docs/release.md).
 

@@ -23,7 +23,7 @@ type Embedder interface {
 	Embed(ctx context.Context, texts []string) ([][]float32, error)
 	Model() string
 	Dimensions() int
-	// Ping checks that the backend is reachable and ready (used by /readyz).
+	// Ping checks that the backend is reachable and ready (used by admin_health).
 	Ping(ctx context.Context) error
 }
 

@@ -49,7 +49,7 @@ embedding:
     check_model: true   # compare the model TEI serves with `model`, see below
 ```
 
-**Model check.** TEI loads its model with `--model-id`; Atrium knows only the name in `embedding.model` and records it with every vector. If the two differ, vectors of one model would be stored under the name of another and look current. So before it embeds, and with every readiness check, Atrium asks TEI which model it serves (`GET /info`, at most once a minute). If TEI names another model, Atrium embeds nothing: saving or changing the text of an entry fails with a hint to tell an instance admin, search falls back to full text, `/readyz` answers `not ready`, the server log says why, and `admin_health` (check `embedder`) names both models. Case does not matter. A server that does not name its model is accepted, and the log says once that the check is not possible: one without `/info`, or one that loaded the model from a directory (e.g. `/repository` on Hugging Face Inference Endpoints). `check_model: false` switches the check off, for instance behind a proxy that reports another name.
+**Model check.** TEI loads its model with `--model-id`; Atrium knows only the name in `embedding.model` and records it with every vector. If the two differ, vectors of one model would be stored under the name of another and look current. So before it embeds, and with every health check (`admin_health`), Atrium asks TEI which model it serves (`GET /info`, at most once a minute). If TEI names another model, Atrium embeds nothing: saving or changing the text of an entry fails with a hint to tell an instance admin, search falls back to full text, the server log says why, and `admin_health` (check `embedder`) names both models. Case does not matter. A server that does not name its model is accepted, and the log says once that the check is not possible: one without `/info`, or one that loaded the model from a directory (e.g. `/repository` on Hugging Face Inference Endpoints). `check_model: false` switches the check off, for instance behind a proxy that reports another name.
 
 **Memory requirements of the TEI server** (measured with bge-m3, ONNX backend):
 
@@ -131,7 +131,7 @@ Inference profiles (`eu.cohere.embed-v4:0`) are recognized as well. With Cohere 
 
   With an inference profile, its ARN must be allowed in addition. Model access must be enabled in the Bedrock console of the region.
 - **Without internet:** `endpoint` can point to a VPC endpoint (PrivateLink).
-- **Status:** This backend is tested with a fake of the AWS client, not against a real AWS account. Before productive use, check it once with your own account: start the server, call `/readyz`, store an entry and search for it.
+- **Status:** This backend is tested with a fake of the AWS client, not against a real AWS account. Before productive use, check it once with your own account: start the server, look at `admin_health`, store an entry and search for it.
 
 ## Dimension and changing the model
 
@@ -154,7 +154,7 @@ With `openai` and `bedrock`, the text of **every** entry goes to the provider, i
 
 ## Readiness and troubleshooting
 
-`/readyz` and `admin_health` call the embedder; `/readyz` is public and answers only `ok` or `not ready` (the reason goes to the log, `admin_health` shows it to admins), and it reuses a result for five seconds. With `tei` the ping asks `/health` and, at most once per minute, which model is served (`/info`). With `openai` and `bedrock` the ping embeds one word and checks the dimension, at most once per minute, so that checks hardly cause any cost. Typical messages:
+`admin_health` calls the embedder (check `embedder`), and with notifications switched on the background task `health_watch` does so every minute. `/readyz` does not ask it: a server without its embedding service still answers. With `tei` the ping asks `/health` and, at most once per minute, which model is served (`/info`). With `openai` and `bedrock` the ping embeds one word and checks the dimension, at most once per minute, so that checks hardly cause any cost. Typical messages:
 
 | Message | Cause |
 |---|---|

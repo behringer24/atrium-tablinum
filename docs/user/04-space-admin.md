@@ -414,7 +414,7 @@ Ask an instance admin when you need to:
 | An index has the state `failed` | The reason is next to it. Ask again to try again; if it fails again, tell an instance admin |
 | A schema change says the field has an index | Keep `max_length` at 500 or less, or remove the index first and change the schema once it is gone |
 | "Only the admins of a collection export it" | You are reader or author of the collection. Ask an admin of the collection (`space_contacts`) |
-| An export link says "not valid or has expired" | It works once and for ten minutes, and not after a restart of the server. Ask for a new one |
+| An export link says "not valid or has expired" | It works once and for ten minutes. Ask for a new one |
 | "the collection changed since the link was made" | A field of the export was renamed or removed in the meantime. Ask for a new link |
 | "You hold 10 export links that were not used yet" | Use one of them, or wait ten minutes until they expire |
 | "Too many collections" or "too many records" | The limit of the space is reached. Delete or archive what is no longer needed (archived collections still count), or ask an instance admin to raise it |

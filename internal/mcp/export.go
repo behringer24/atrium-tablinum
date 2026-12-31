@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -12,13 +11,15 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/behringer24/atrium-tablinum/internal/audit"
 	"github.com/behringer24/atrium-tablinum/internal/authz"
+	"github.com/behringer24/atrium-tablinum/internal/collections"
 	"github.com/behringer24/atrium-tablinum/internal/docs"
 	"github.com/behringer24/atrium-tablinum/internal/export"
 	"github.com/behringer24/atrium-tablinum/internal/spaces"
@@ -35,79 +36,79 @@ const maxParallelExports = 2
 // exportAll in a link means: every team space the user administers at the time of the download.
 const exportAll = "*"
 
-// exportLinks issues and redeems the signed, single-use download links. The key is random per
-// process, so links do not survive a restart, which is fine for ten minutes.
-type exportLinks struct {
-	key  []byte
-	mu   sync.Mutex
-	used map[string]time.Time // nonce -> expiry of the link
-}
-
-func newExportLinks() *exportLinks {
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		panic("no randomness: " + err.Error())
-	}
-	return &exportLinks{key: key, used: map[string]time.Time{}}
-}
-
-type linkClaims struct {
-	User  uuid.UUID `json:"u"`
-	Scope string    `json:"s"` // a space id, exportAll, or records of a collection (collectionScope)
-	Exp   int64     `json:"e"`
-	Nonce string    `json:"n"`
-}
-
-func (l *exportLinks) sign(payload string) string {
-	m := hmac.New(sha256.New, l.key)
-	m.Write([]byte(payload))
-	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
-}
-
-// issue returns a token for the user and scope.
-func (l *exportLinks) issue(user uuid.UUID, scope string, now time.Time) string {
-	n := make([]byte, 12)
-	if _, err := rand.Read(n); err != nil {
-		panic("no randomness: " + err.Error())
-	}
-	b, _ := json.Marshal(linkClaims{User: user, Scope: scope, Exp: now.Add(exportLinkTTL).Unix(), Nonce: base64.RawURLEncoding.EncodeToString(n)})
-	payload := base64.RawURLEncoding.EncodeToString(b)
-	return payload + "." + l.sign(payload)
-}
-
 var errBadLink = errors.New("link is not valid or expired")
 
-// check verifies signature and expiry without using the link up.
-func (l *exportLinks) check(token string, now time.Time) (linkClaims, error) {
-	payload, sig, ok := strings.Cut(token, ".")
-	if !ok || !hmac.Equal([]byte(sig), []byte(l.sign(payload))) {
-		return linkClaims{}, errBadLink
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(payload)
-	if err != nil {
-		return linkClaims{}, errBadLink
-	}
-	var c linkClaims
-	if err := json.Unmarshal(raw, &c); err != nil || now.Unix() >= c.Exp {
-		return linkClaims{}, errBadLink
-	}
-	return c, nil
+// exportLink is an open download link (table export_links). Only the hash of its token is stored, so a copy of the
+// database holds no link that works.
+type exportLink struct {
+	user  uuid.UUID
+	scope string              // a space id, exportAll, or records of a collection (collectionScope)
+	spec  *collections.Export // which records, for a link of export_objects
 }
 
-// consume marks the link as used; it reports false if it was used before.
-func (l *exportLinks) consume(c linkClaims, now time.Time) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for n, exp := range l.used {
-		if now.Unix() >= exp.Unix() {
-			delete(l.used, n)
+func exportTokenHash(token string) []byte {
+	h := sha256.Sum256([]byte(token))
+	return h[:]
+}
+
+// issueExportLink stores a link and returns its token.
+func (s *Server) issueExportLink(ctx context.Context, l exportLink) (token string, expires time.Time, err error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", expires, err
+	}
+	token = base64.RawURLEncoding.EncodeToString(b)
+	var spec []byte
+	if l.spec != nil {
+		if spec, err = json.Marshal(l.spec); err != nil {
+			return "", expires, err
 		}
 	}
-	if _, done := l.used[c.Nonce]; done {
-		return false
+	err = s.Pool.QueryRow(ctx, `INSERT INTO export_links (token_hash, user_id, scope, spec, expires_at)
+VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5)) RETURNING expires_at`,
+		exportTokenHash(token), l.user, l.scope, spec, exportLinkTTL.Seconds()).Scan(&expires)
+	return token, expires, err
+}
+
+// exportLinkOf returns the link of a token without using it up.
+func (s *Server) exportLinkOf(ctx context.Context, token string) (exportLink, error) {
+	var l exportLink
+	var spec []byte
+	err := s.Pool.QueryRow(ctx, `SELECT user_id, scope, spec FROM export_links WHERE token_hash = $1 AND expires_at > now()`,
+		exportTokenHash(token)).Scan(&l.user, &l.scope, &spec)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return l, errBadLink
 	}
-	l.used[c.Nonce] = time.Unix(c.Exp, 0)
-	return true
+	if err == nil && spec != nil {
+		l.spec = &collections.Export{}
+		err = json.Unmarshal(spec, l.spec)
+	}
+	return l, err
+}
+
+// useExportLink uses a link up; it returns errBadLink if somebody else was faster or it has expired.
+func (s *Server) useExportLink(ctx context.Context, token string) error {
+	tag, err := s.Pool.Exec(ctx, `DELETE FROM export_links WHERE token_hash = $1 AND expires_at > now()`, exportTokenHash(token))
+	if err == nil && tag.RowsAffected() == 0 {
+		return errBadLink
+	}
+	return err
+}
+
+// PurgeExportLinks deletes the links that have expired (periodic task).
+func PurgeExportLinks(ctx context.Context, pool *pgxpool.Pool) error {
+	_, err := pool.Exec(ctx, `DELETE FROM export_links WHERE expires_at <= now()`)
+	return err
+}
+
+// refuseLink answers a link that cannot be used; a fault of the database is not the link's.
+func refuseLink(w http.ResponseWriter, err error) {
+	if err != nil && !errors.Is(err, errBadLink) {
+		slog.Error("Export link could not be read", "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	http.Error(w, "this link is not valid or has expired", http.StatusNotFound)
 }
 
 // ---- tool ------------------------------------------------------------------------------
@@ -161,7 +162,10 @@ func (s *Server) exportKnowledge(ctx context.Context, c *call, in exportIn) (exp
 	if strings.TrimSpace(in.Space) != "" {
 		scope = list[0].ID.String()
 	}
-	token := s.exports.issue(c.Actor.User.ID, scope, time.Now())
+	token, _, err := s.issueExportLink(ctx, exportLink{user: c.Actor.User.ID, scope: scope})
+	if err != nil {
+		return exportOut{}, err
+	}
 	out := exportOut{URL: strings.TrimRight(s.set.BaseURL, "/") + "/export/" + token, ExpiresInMinutes: int(exportLinkTTL / time.Minute)}
 	for _, sp := range list {
 		out.Spaces = append(out.Spaces, spaceDisplayName(sp))
@@ -172,7 +176,7 @@ func (s *Server) exportKnowledge(ctx context.Context, c *call, in exportIn) (exp
 // ---- download --------------------------------------------------------------------------
 
 // ExportHandler serves GET /export/{token}, the links of export_knowledge and of export_objects
-// (export_collections.go). The signed link replaces the bearer token, because
+// (export_collections.go). The link replaces the bearer token, because
 // the person who downloads uses a browser, not an assistant. Everything is checked again at the
 // download: the account must be active and the user must still administer the space.
 func (s *Server) ExportHandler() http.Handler {
@@ -185,12 +189,13 @@ func (s *Server) serveExport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	ctx := r.Context()
 	now := time.Now()
-	claims, err := s.exports.check(r.PathValue("token"), now)
+	token := r.PathValue("token")
+	link, err := s.exportLinkOf(ctx, token)
 	if err != nil {
-		http.Error(w, "this link is not valid or has expired", http.StatusNotFound)
+		refuseLink(w, err)
 		return
 	}
-	u, err := s.Users.Get(ctx, claims.User)
+	u, err := s.Users.Get(ctx, link.user)
 	if err != nil || !u.Active {
 		http.Error(w, "this link is not valid or has expired", http.StatusNotFound)
 		return
@@ -206,11 +211,11 @@ func (s *Server) serveExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a := docs.Actor{User: u, Roles: roles, Client: "export"}
-	if strings.HasPrefix(claims.Scope, collectionScope) {
-		s.serveCollectionExport(w, r, claims, a, now)
+	if strings.HasPrefix(link.scope, collectionScope) {
+		s.serveCollectionExport(w, r, token, link, a, now)
 		return
 	}
-	list, err := s.exportSpacesForScope(ctx, a, claims.Scope)
+	list, err := s.exportSpacesForScope(ctx, a, link.scope)
 	if err != nil || len(list) == 0 {
 		http.Error(w, "this link is not valid or has expired", http.StatusNotFound)
 		return
@@ -223,12 +228,12 @@ func (s *Server) serveExport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "other exports are running, please try again in a moment", http.StatusServiceUnavailable)
 		return
 	}
-	if !s.exports.consume(claims, now) {
-		http.Error(w, "this link is not valid or has expired", http.StatusNotFound)
+	if err := s.useExportLink(ctx, token); err != nil {
+		refuseLink(w, err)
 		return
 	}
 	name := "atrium-export-" + now.UTC().Format("2006-01-02") + ".zip"
-	if claims.Scope != exportAll && len(list) == 1 {
+	if link.scope != exportAll && len(list) == 1 {
 		name = "atrium-" + list[0].Slug + "-" + now.UTC().Format("2006-01-02") + ".zip"
 	}
 	w.Header().Set("Content-Type", "application/zip")
