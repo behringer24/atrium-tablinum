@@ -68,3 +68,22 @@ func TestNoCommandsByDefault(t *testing.T) {
 		t.Errorf("names: %v", names)
 	}
 }
+
+type checking struct{ fake }
+
+func (checking) HealthChecks() []HealthCheck {
+	return []HealthCheck{{Name: "probe", Check: func(context.Context) (string, error) { return "fine", nil }}}
+}
+
+func TestHealthChecks(t *testing.T) {
+	if c := HealthChecks(community{}); len(c) != 0 {
+		t.Errorf("the community edition adds checks: %v", c)
+	}
+	c := HealthChecks(checking{})
+	if len(c) != 1 || c[0].Name != "probe" {
+		t.Fatalf("checks of the edition: %v", c)
+	}
+	if d, err := c[0].Check(context.Background()); d != "fine" || err != nil {
+		t.Errorf("check: %q %v", d, err)
+	}
+}

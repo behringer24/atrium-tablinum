@@ -101,6 +101,21 @@ func Probe(ctx context.Context, r Running) (string, error) {
 	return r.Name() + " edition", nil
 }
 
+// HealthCheck is a check an edition adds to admin_health: an error means that it fails.
+type HealthCheck struct {
+	Name  string
+	Check func(ctx context.Context) (detail string, err error)
+}
+
+// HealthChecks are the checks of the edition, next to those of the server. They are asked of an edition that has the
+// optional method HealthChecks() []HealthCheck; the Community edition has none.
+func HealthChecks(r Running) []HealthCheck {
+	if h, ok := r.(interface{ HealthChecks() []HealthCheck }); ok {
+		return h.HealthChecks()
+	}
+	return nil
+}
+
 // LicenceInfo is what the daily report says about the licence of an instance.
 type LicenceInfo struct {
 	// Status is the state of the licence as the edition names it ("valid", "expired", ...).

@@ -360,6 +360,9 @@ func run(cfgPath string, log *slog.Logger, level *slog.LevelVar) error {
 			return detail, nil
 		}},
 	}
+	for _, hc := range edition.HealthChecks(ed) {
+		healthChecks = append(healthChecks, mcpserver.HealthCheck{Name: hc.Name, Check: hc.Check})
+	}
 	if notifier != nil {
 		// Tell the instance admins when a check changes between ok and failing (the notifications check itself is left out).
 		watch := make([]notify.Check, 0, len(healthChecks))
