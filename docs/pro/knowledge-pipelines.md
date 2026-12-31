@@ -192,7 +192,7 @@ docker compose logs --tail 20 atrium-etl
 - *"Test the connection shop."* (`test`): version, time zone and clock of the source.
 - *"Read the tables of shop."* (`introspect`), then *"Which columns does orders have?"* (`tables`)
 
-**After a change** to `etl-config.yaml`: `docker compose restart atrium-etl`. After a change in `.env`: `docker compose up -d atrium-etl`. **At an update** pull and start the server and the worker together.
+**After a change** to `etl-config.yaml`: `docker compose restart atrium-etl`. After a change in `.env`: `docker compose up -d atrium-etl`. **At an update** pull and start the server and the worker together. If one of them is left behind, Atrium says so: *"Show the Atrium health."* has a check `pipeline_workers`, which fails when a worker runs another version than the server for more than five minutes, when a worker is silent, or when active pipelines have no worker at all. The list of the connections and `problem` of a pipeline name both versions too. It is a warning: runs are not stopped.
 
 ## Connections
 
@@ -494,6 +494,7 @@ Pipelines that are running keep running, and the data stays. You can still list,
 | `No worker has reported yet` | The worker is not running or does not reach the database of Atrium. Look at its log |
 | The worker stops at once | A password is missing or the configuration has a mistake; the last line of the log names it |
 | `The worker … has given no sign of life` | It has been stopped for more than two minutes. Its runs wait until it is back |
+| `The worker … runs version …, the server …` | One of the two was not updated. Pull and start both in the same version (`docker compose pull`, then `docker compose up -d`) |
 | `No worker has the connection …` | The connection is no longer in `etl-config.yaml`, or the worker was not restarted after it was added |
 | The source refuses the login | Password, or the address from which the account may log in |
 | The certificate is not accepted | Name the certificate authority in `ca_file`. `require` encrypts without checking the certificate |

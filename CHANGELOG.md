@@ -11,6 +11,7 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ### Added
 - **Orderly stop behind a load balancer:** a server that is told to stop says `not ready` in `/readyz` at once and goes on answering for `instance.shutdown_delay` (new, default 0), before it takes no more requests. See [Health checks and stopping](docs/deployment.md#health-checks-and-stopping).
+- **Warning when the worker of the knowledge pipelines has another version than the server (Pro):** `admin_pipeline_connections`, `admin_pipelines` and the new check `pipeline_workers` of `admin_health` name both versions. The check also fails when a worker is silent or active pipelines have no worker, and with `health_changed` switched on the instance admins are told. Runs are not stopped. See [Knowledge pipelines](docs/pro/knowledge-pipelines.md).
 
 ### Changed
 - **A failed embedding service no longer takes Atrium out of a load balancer:** `/readyz` depends on the database only. Atrium answers with full text search meanwhile.
