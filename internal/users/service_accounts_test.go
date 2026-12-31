@@ -105,3 +105,22 @@ func TestPersonKindIsTheDefault(t *testing.T) {
 		t.Errorf("person: %+v", got)
 	}
 }
+
+// The row of a deleted service account stays for the audit log, but no list of accounts shows it.
+func TestListLeavesOutDeletedServiceAccounts(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.NewPool(t)
+	s := users.New(pool, users.Options{})
+	insertService(t, pool, "docs-sync@service.invalid", "docs-sync")
+	gone := insertService(t, pool, "old@service.invalid", "old")
+	if _, err := pool.Exec(ctx, `UPDATE users SET idp = $2 WHERE id = $1`, gone, users.IDPServiceDeleted); err != nil {
+		t.Fatal(err)
+	}
+	all, err := s.List(ctx)
+	if err != nil || len(all) != 1 || all[0].Email != "docs-sync@service.invalid" {
+		t.Errorf("list: %+v, %v", all, err)
+	}
+	if u, err := s.Get(ctx, gone); err != nil || u.ID != gone {
+		t.Errorf("the deleted account by its id: %+v, %v", u, err)
+	}
+}

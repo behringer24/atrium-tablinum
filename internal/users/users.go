@@ -33,6 +33,10 @@ const (
 	KindService = "service"
 )
 
+// IDPServiceDeleted is the identity provider of a service account that was deleted. The row stays, locked and renamed,
+// because the audit log and records refer to it.
+const IDPServiceDeleted = "service-deleted"
+
 type User struct {
 	ID          uuid.UUID
 	Email       string
@@ -140,9 +144,9 @@ func (s *Store) GetByEmail(ctx context.Context, email string) (User, error) {
 	return s.scan(s.pool.QueryRow(ctx, userSelect+`WHERE u.email = $1`, email))
 }
 
-// List returns all users ordered by email.
+// List returns all users ordered by email, without the service accounts that were deleted.
 func (s *Store) List(ctx context.Context) ([]User, error) {
-	rows, err := s.pool.Query(ctx, userSelect+`ORDER BY u.email`)
+	rows, err := s.pool.Query(ctx, userSelect+`WHERE u.idp <> $1 ORDER BY u.email`, IDPServiceDeleted)
 	if err != nil {
 		return nil, err
 	}

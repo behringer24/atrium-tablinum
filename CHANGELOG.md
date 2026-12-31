@@ -4,6 +4,15 @@ All notable changes to Atrium Tablinum. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+### Upgrade notes
+- **Accounts of deleted pipelines (Pro):** at the first start, a migration of the Pro edition retires the service accounts `etl-...` that deleted pipelines left behind: they are locked, lose their roles and are renamed. Accounts of pipelines that exist and accounts that ever had a token are not touched.
+
+### Changed
+- **The service account of a knowledge pipeline is deleted with it (Pro):** it disappears from the lists of accounts and the short name of the pipeline can be used again at once. The audit log keeps the old account as `etl-<name>.deleted-<date>-<id>`. See [Knowledge pipelines](docs/pro/knowledge-pipelines.md).
+
+### Fixed
+- **Deleting a collection that a pipeline supplies (Pro)** left the service account of the pipeline active, with its reader role in the sources of an internal pipeline. The account now goes with the pipeline.
+
 ## [0.12.0] - 2026-12-28
 
 Knowledge pipelines for the people who know the data (Pro): an instance admin releases a connection to a space, and the admins of the collections there build their own pipelines on it. Internal pipelines compute new collections from existing ones, and every run is published as a whole. The audit log of a space now shows what was done to its collections, and a failed background task can be announced.

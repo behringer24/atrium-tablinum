@@ -42,7 +42,7 @@ Next to the Atrium server runs a second, small program: the **worker** `atrium-e
 | Version | The query, the mapping and the settings of a pipeline. It is never changed: a change is a new version that is approved again |
 | Run | One execution, full or delta |
 
-The pipeline writes as a service account of its own, `etl-<name>`, which has rights in this one collection only and has no token. It is the **supplier** of the collection: nobody else changes its records, admins included ([Supplied collections](../collections.md#supplied-collections)).
+The pipeline writes as a service account of its own, `etl-<name>`, which has rights in this one collection only and has no token. It is created and deleted with the pipeline. It is the **supplier** of the collection: nobody else changes its records, admins included ([Supplied collections](../collections.md#supplied-collections)).
 
 **Sources:** MySQL and MariaDB, PostgreSQL, and databases that are connected to a **Metabase**, through its API. The direct connections are tested with MySQL 8.4, MariaDB 11.4 and PostgreSQL 17.
 
@@ -457,7 +457,7 @@ All steps, previews included, and all runs are in the audit log (`pipeline_…`)
 
 In this order:
 
-1. *"Delete the pipeline Orders."* (`delete`, after your confirmation) The records stay and are written by people again, and the collection names the deleted pipeline as their source until an admin of the collection changes that; the service account is locked. This works also for an instance admin who may not read the collection. An archived collection has to be restored first. The short name of the pipeline cannot be used again.
+1. *"Delete the pipeline Orders."* (`delete`, after your confirmation) The records stay and are written by people again, and the collection names the deleted pipeline as their source until an admin of the collection changes that; the service account is deleted with it. This works also for an instance admin who may not read the collection. An archived collection has to be restored first. The short name is free for a new pipeline at once. In the audit log the old account stays, as `etl-orders.deleted-<date>-<id>`, so that its runs keep their name; no list of accounts shows it. Deleting the collection deletes its pipeline and the account in the same way.
 2. Delete the collection if its data must go too. Backups contain it until they expire.
 3. Remove the connection from `etl-config.yaml` and its password from `.env` and the Compose file, then run `docker compose up -d atrium-etl` and `docker compose restart atrium-etl`. The connection leaves the list when the worker starts. If it was the last one, you can remove the service.
 4. Delete the account or the API key in the source.
