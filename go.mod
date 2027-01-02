@@ -5,10 +5,10 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
-	github.com/aws/aws-sdk-go-v2 v1.51.2
+	github.com/aws/aws-sdk-go-v2 v1.51.4
 	github.com/aws/aws-sdk-go-v2/config v1.34.3
 	github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.66.3
-	github.com/aws/smithy-go v1.32.1
+	github.com/aws/smithy-go v1.33.1
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/google/jsonschema-go v0.4.4
 	github.com/google/uuid v1.6.0
